@@ -31,6 +31,11 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** the certificate of a server that takes only SSL 3.0 or legacy cipher suites. It is in the inventory, the findings, and the CBOM as any other.
 - **Added:** BGP sessions inside a VRF on Cisco IOS and IOS-XE devices polled over SSH alone. A read-only account that is limited to certain commands needs the two new ones in [Command sets](docs/discovery.md#command-sets).
 - **Added:** Azure Government and Azure China. Choose the **Cloud** on the Azure credential. See [Reading clouds](docs/cloud.md#azure-2-add-the-azure-credential).
+- **Added:** QUIC in crypto scans. A network with **Also probe UDP** also reads HTTP/3 and SMB over QUIC on UDP 443, and DNS over QUIC on 853: versions, suites, groups, post-quantum key exchange, and certificate. A network that has it on now sends more to each address, and the plan says how much. See [QUIC](docs/crypto.md#quic-on-udp-443-and-853).
+- **Added:** the IPsec tunnels between your own routers and firewalls, on Cisco, Fortinet, Juniper, and Palo Alto Networks: both ends, whether each is up, and the algorithms it runs with, as far as the device says. They are on the device's page, under **Device tunnels** on the **VPN (IKE)** tab, and links on the Map and in NerdGram diagrams. A tunnel that runs with IKEv1 or a weak algorithm is a finding. A read-only account that is limited to certain commands needs the new ones in [Command sets](docs/discovery.md#command-sets). See [IPsec tunnels](docs/discovery.md#ipsec-tunnels).
+- **Added:** OSPF neighbors inside a VRF on Cisco devices, over SNMPv3. The device must have a context for the VRF. See [OSPF inside a VRF](docs/discovery.md#ospf-inside-a-vrf).
+- **Added:** OSPF neighbors of Palo Alto Networks firewalls, LLDP neighbors of Fortinet firewalls, and BGP peers of MikroTik RouterOS 6, over SSH.
+- **Added:** the host keys of an SSH server that takes only post-quantum key exchange. A pinned host key is compared with them too.
 - **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
@@ -468,7 +473,7 @@ The rest is newest first. Some of it changes what was itself added since `1.0.5`
 - **Changed:** before a network's first crypto scan, the **Crypto inventory** overview shows how to start, and which networks already allow crypto scans, in place of a grid of empty cards.
   - With **All networks**, rows of **Endpoints**, **SSH**, and **VPN (IKE)** name their network, so an address two networks scan can be told apart.
 - **Fixed:** at phone width, the **Crypto inventory** Overview and **Findings**, and a device's page, no longer make the whole page scroll sideways.
-- **Added:** IKE and DTLS in the crypto inventory, over UDP. A network that allows crypto scans can turn on **Also probe UDP** (on **Networks**, **Edit**, **Crypto inventory**). It is off by default. See [UDP: IKE and DTLS](docs/crypto.md#udp-ike-and-dtls).
+- **Added:** IKE and DTLS in the crypto inventory, over UDP. A network that allows crypto scans can turn on **Also probe UDP** (on **Networks**, **Edit**, **Crypto inventory**). It is off by default. See [UDP: IKE and DTLS](docs/crypto.md#udp-ike-dtls-and-quic).
   - NerdPoll sends VPN gateways the first message of IKEv2 and IKEv1 on UDP 500 and 4500, and records every transform each takes, ML-KEM included.
   - It never sends IKE_AUTH, so no IKE SA or tunnel is made. Gateways log each probe as a failed negotiation, so tell the people who run them first.
   - On 4433, 3391, and 5684 it sends DTLS ClientHellos, and lists DTLS 1.0, 1.2, and 1.3 endpoints with the TLS ones.

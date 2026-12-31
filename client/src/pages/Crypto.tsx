@@ -1,4 +1,5 @@
 import { CloudTunnelsView } from "../components/CloudTunnels";
+import { DeviceTunnelsView } from "../components/DeviceTunnels";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { FindingsOverview, FindingsPanel, Readiness } from "../components/CryptoFindings";
@@ -36,24 +37,26 @@ const HOST_KEY_TYPES: { value: string; label: string }[] = [
   { value: "ssh-dss", label: "DSA key" },
 ];
 
-/** The Protocol filter, as the endpoint list's tls, ssh, starttls, transport, and ike filters. */
-const PROTOCOLS: Record<string, { tls?: string; ssh?: string; starttls?: string; transport?: string; ike?: string }> = {
+/** The Protocol filter, as the endpoint list's tls, ssh, starttls, transport, ike, and quic filters. */
+const PROTOCOLS: Record<string, { tls?: string; ssh?: string; starttls?: string; transport?: string; ike?: string; quic?: string }> = {
   tls: { tls: "true", transport: "tcp" },
   starttlsAny: { starttls: "any" },
   starttls: { starttls: "upgraded" },
   plain: { starttls: "missing" },
   ssh: { ssh: "true" },
-  dtls: { tls: "true", transport: "udp" },
+  dtls: { tls: "true", transport: "udp", quic: "false" },
+  quic: { quic: "true" },
   ike: { ike: "true" },
   udp: { transport: "udp" },
   other: { tls: "false", ssh: "false", transport: "tcp" },
 };
-const PROTOCOL_KEYS = { tls: undefined, ssh: undefined, starttls: undefined, transport: undefined, ike: undefined };
-function protocolOf(tls: string, ssh: string, starttls: string, transport: string, ike: string): string {
+const PROTOCOL_KEYS = { tls: undefined, ssh: undefined, starttls: undefined, transport: undefined, ike: undefined, quic: undefined };
+function protocolOf(tls: string, ssh: string, starttls: string, transport: string, ike: string, quic: string): string {
   if (starttls === "any") return "starttlsAny";
   if (starttls === "upgraded") return "starttls";
   if (starttls === "missing") return "plain";
   if (ike === "true") return "ike";
+  if (quic === "true") return "quic";
   if (tls === "true" && transport === "udp") return "dtls";
   if (transport === "udp") return "udp";
   if (tls === "true") return "tls";
@@ -145,7 +148,7 @@ export function CryptoPage() {
       <PageHead
         title="Crypto inventory"
         docs="crypto"
-        lead="The cryptography your networks' addresses offer, found by crypto scans: TLS (directly and after STARTTLS), SSH, and, over UDP, IKE and DTLS. Versions, cipher suites, key exchange, certificates, and host keys, rated as findings with post-quantum readiness, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
+        lead="The cryptography your networks' addresses offer, found by crypto scans: TLS (directly and after STARTTLS), SSH, and, over UDP, IKE, DTLS, and QUIC. Versions, cipher suites, key exchange, certificates, and host keys, rated as findings with post-quantum readiness, beside what discovery already knows. An administrator allows and starts crypto scans on Networks."
       />
       <Banner>{summary.error || networks.error}</Banner>
 
@@ -254,10 +257,10 @@ export function CryptoPage() {
               onClick={() => show("endpoints", { starttls: "missing" })}
             />
           </div>
-          {s.ikeEndpoints + s.dtlsEndpoints > 0 || allowed.some((network) => network.cryptoUdp) ? (
+          {s.ikeEndpoints + s.dtlsEndpoints + s.quicEndpoints > 0 || allowed.some((network) => network.cryptoUdp) ? (
             <>
               <h3 className="crypto-stats-head" id="crypto-stats-udp">
-                VPN and DTLS <span className="pill pill-udp">UDP</span>
+                VPN, DTLS, and QUIC <span className="pill pill-udp">UDP</span>
               </h3>
               <div className="crypto-stats" role="group" aria-labelledby="crypto-stats-udp">
                 <StatTile value={s.ikeEndpoints} label="IKE endpoints" detail="VPN gateways on UDP 500 and 4500" onClick={() => show("ike")} />
@@ -270,7 +273,8 @@ export function CryptoPage() {
                   onClick={() => show("ike", { ikePostQuantum: "true" })}
                 />
                 <StatTile value={s.ikeV1} label="Still take IKEv1" detail="deprecated, RFC 9395" tone={s.ikeV1 > 0 ? "bad" : ""} onClick={() => show("ike", { ikeVersion: "IKEv1" })} />
-                <StatTile value={s.dtlsEndpoints} label="DTLS endpoints" detail="TLS over UDP: VPN, RDP, CoAP" onClick={() => show("endpoints", { tls: "true", transport: "udp" })} />
+                <StatTile value={s.dtlsEndpoints} label="DTLS endpoints" detail="TLS over UDP: VPN, RDP, CoAP" onClick={() => show("endpoints", { tls: "true", transport: "udp", quic: "false" })} />
+                <StatTile value={s.quicEndpoints} label="QUIC endpoints" detail="HTTP/3, DNS, and SMB over QUIC" onClick={() => show("endpoints", { quic: "true" })} />
               </div>
             </>
           ) : null}
@@ -338,7 +342,7 @@ function CryptoStart({ networks, loaded }: { networks: Network[]; loaded: boolea
           ) : loaded ? (
             <>
               On <Link to="/networks">Networks</Link>, edit a network and turn on <em>Allow crypto scans</em>. You confirm that you are authorized to scan its
-              addresses. Turn on UDP too to read VPN gateways (IKE) and DTLS.
+              addresses. Turn on UDP too to read VPN gateways (IKE), DTLS, and QUIC.
             </>
           ) : (
             "…"
@@ -350,8 +354,8 @@ function CryptoStart({ networks, loaded }: { networks: Network[]; loaded: boolea
         </li>
         <li>
           <strong>Run it.</strong> <em>Crypto scan</em> on the network's row on <Link to="/networks">Networks</Link> reads its discovered devices, or every target
-          address: TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways and DTLS
-          too. Or schedule it in the network's settings. Meanwhile, <em>From discovery</em> below shows the SNMP, SSH, and VPN crypto NerdPoll already knows.
+          address: TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways, DTLS,
+          and QUIC too. Or schedule it in the network's settings. Meanwhile, <em>From discovery</em> below shows the SNMP, SSH, and VPN crypto NerdPoll already knows.
         </li>
       </ol>
     </div>
@@ -403,6 +407,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     starttls: params.get("starttls") ?? "",
     transport: params.get("transport") ?? "",
     ike: params.get("ike") ?? "",
+    quic: params.get("quic") ?? "",
     postQuantum: params.get("postQuantum") ?? "",
     trusted: params.get("trusted") ?? "",
     address: params.get("address") ?? "",
@@ -424,6 +429,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
     starttls: filters.starttls,
     transport: filters.transport,
     ike: filters.ike,
+    quic: filters.quic,
     postQuantum: filters.postQuantum,
     trusted: filters.trusted,
     address: filters.address,
@@ -476,7 +482,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
         <select
           className="input"
           aria-label="Protocol"
-          value={protocolOf(filters.tls, filters.ssh, filters.starttls, filters.transport, filters.ike)}
+          value={protocolOf(filters.tls, filters.ssh, filters.starttls, filters.transport, filters.ike, filters.quic)}
           onChange={(event) => update({ ...PROTOCOL_KEYS, ...PROTOCOLS[event.target.value] })}
         >
           <option value="">Any protocol</option>
@@ -488,6 +494,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
           <option value="udp">Any UDP port</option>
           <option value="ike">IKE (VPN, UDP)</option>
           <option value="dtls">DTLS (UDP)</option>
+          <option value="quic">QUIC (UDP)</option>
           <option value="other">Neither</option>
         </select>
         {filtered ? (
@@ -505,6 +512,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
                 starttls: undefined,
                 transport: undefined,
                 ike: undefined,
+                quic: undefined,
                 postQuantum: undefined,
                 trusted: undefined,
                 address: undefined,
@@ -552,7 +560,7 @@ function EndpointsPanel({ params, update }: PanelProps) {
             </thead>
             <tbody>
               {data.items.map((endpoint) => (
-                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh || endpoint.starttls || endpoint.ike ? undefined : "crypto-row-plain"}>
+                <tr key={endpoint.id} className={endpoint.tls || endpoint.ssh || endpoint.starttls || endpoint.ike || endpoint.quic ? undefined : "crypto-row-plain"}>
                   <td>
                     <span className="mono">{place(endpoint.address, endpoint.port, endpoint.transport)}</span>
                     {endpoint.starttls ? (
@@ -748,24 +756,32 @@ function SshPanel({ params, update }: PanelProps) {
  * VPN gateways a crypto scan read over UDP (#93): the IKE versions each answered, the proposal it chose, each
  * transform it takes, and what IKEv1 still gets from it.
  */
-/** The VPN (IKE) tab: the gateways crypto scans read, or the cloud tunnels checked against them (#136). */
+/** The VPN (IKE) tab: the gateways crypto scans read, the cloud tunnels checked against them (#136), or the tunnels between devices (#334). */
 function IkePanel({ params, update }: PanelProps) {
-  const tunnels = params.get("view") === "tunnels";
+  const view = params.get("view") ?? "";
+  const tunnels = view === "tunnels";
+  const devices = view === "device-tunnels";
+  const show = (next?: string) => update({ view: next, ikeVersion: undefined, ikePostQuantum: undefined, status: undefined, state: undefined, q: undefined });
   return (
     <>
       <div className="ike-view-switch">
         <div className="segmented" role="group" aria-label="VPN view">
-          <button type="button" aria-pressed={!tunnels} onClick={() => update({ view: undefined, status: undefined, q: undefined })}>
+          <button type="button" aria-pressed={!tunnels && !devices} onClick={() => show()}>
             Gateways
           </button>
-          <button type="button" aria-pressed={tunnels} onClick={() => update({ view: "tunnels", ikeVersion: undefined, ikePostQuantum: undefined, q: undefined })}>
+          <button type="button" aria-pressed={tunnels} onClick={() => show("tunnels")}>
             Cloud tunnels
           </button>
+          <button type="button" aria-pressed={devices} onClick={() => show("device-tunnels")}>
+            Device tunnels
+          </button>
         </div>
-        <span className="muted small">{tunnels ? "Each cloud IPsec tunnel against the gateway at its peer address" : "What each VPN gateway takes in IKE"}</span>
+        <span className="muted small">{tunnels ? "Each cloud IPsec tunnel against the gateway at its peer address" : devices ? "Each tunnel your routers and firewalls list, with both of its ends" : "What each VPN gateway takes in IKE"}</span>
       </div>
       {tunnels ? (
         <CloudTunnelsView networkId={params.get("networkId") ?? ""} site={params.get("site") ?? ""} deviceId={params.get("deviceId") ?? ""} status={params.get("status") ?? ""} q={params.get("q") ?? ""} update={update} />
+      ) : devices ? (
+        <DeviceTunnelsView params={params} update={update} />
       ) : (
         <IkeGatewaysPanel params={params} update={update} />
       )}
@@ -908,7 +924,7 @@ const KNOWN_TONE: Record<KnownCrypto["tone"], string> = { ok: "Current", warn: "
 const KNOWN_KINDS: { value: KnownCrypto["kind"]; label: string }[] = [
   { value: "snmp", label: "SNMP" },
   { value: "sshHostKey", label: "Pinned SSH host keys" },
-  { value: "ipsec", label: "Cloud VPN tunnels" },
+  { value: "ipsec", label: "IPsec tunnels" },
 ];
 
 /** What NerdPoll already knows from discovery, with no crypto scan: SNMP protection, pinned SSH host keys, and cloud VPN IKE versions. */
@@ -943,7 +959,7 @@ function KnownPanel({ params, update }: PanelProps) {
       {!data ? (
         error ? null : <Empty>Loading what discovery knows…</Empty>
       ) : data.items.length === 0 ? (
-        <Empty>Nothing yet. Scan a network on Networks: discovery records the SNMP each device answers, the SSH host keys it signs in to, and cloud VPN tunnels.</Empty>
+        <Empty>Nothing yet. Scan a network on Networks: discovery records the SNMP each device answers, the SSH host keys it signs in to, and IPsec tunnels.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="crypto-table">
@@ -1209,7 +1225,7 @@ function ScansPanel({ params, update, onChanged }: PanelProps & { onChanged: () 
                   <td>
                     {scan.udpPorts > 0 ? (
                       <span className="small" title={`${scan.datagrams.toLocaleString()} datagrams sent`}>
-                        {scan.ikeEndpoints} IKE · {scan.dtlsEndpoints} DTLS
+                        {scan.ikeEndpoints} IKE · {scan.dtlsEndpoints} DTLS · {scan.quicEndpoints} QUIC
                       </span>
                     ) : (
                       <span className="muted">Off</span>
@@ -1292,7 +1308,7 @@ function ScanLog({ scanId, onClose }: { scanId: number; onClose: () => void }) {
               <strong>{scan.openPorts}</strong> open ports · <strong>{scan.tlsEndpoints}</strong> TLS · <strong>{scan.sshEndpoints}</strong> SSH · <strong>{scan.starttlsEndpoints}</strong> STARTTLS ·{" "}
               {scan.udpPorts > 0 ? (
                 <>
-                  <strong>{scan.ikeEndpoints}</strong> IKE · <strong>{scan.dtlsEndpoints}</strong> DTLS ·{" "}
+                  <strong>{scan.ikeEndpoints}</strong> IKE · <strong>{scan.dtlsEndpoints}</strong> DTLS · <strong>{scan.quicEndpoints}</strong> QUIC ·{" "}
                 </>
               ) : null}
               <strong>{scan.certificates}</strong> certificates · <strong>{scan.connections}</strong> connections

@@ -24,7 +24,7 @@ import { ReadTracker } from "./reads.js";
 import type { Resolver } from "./resolve.js";
 import { SnmpTimeoutError, type SnmpClientFactory, type SnmpCredential, type SnmpOptions } from "./snmp.js";
 import { HostKeyMismatchError, isUnreachable, type SshCredential, type SshRunner } from "./ssh.js";
-import { applyMlag, neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
+import { applyIpsec, applyMlag, neighborCommands, parseNeighbors, pollCommands, profileFor, snapshotFromSsh, VERSION_PROBES, type SshProfile } from "./sshProfiles.js";
 import { probeManagementPorts, sshListens, type TcpProbe } from "./tcp.js";
 import { identifyDevice } from "./vendorFacts.js";
 
@@ -182,9 +182,11 @@ export class HostPoller {
         const tracker = new ReadTracker(client);
         // A switch that indexes BRIDGE-MIB per VLAN (Cisco) answers community@vlan, or SNMPv3 context vlan-N.
         const vlanClient = (vlan: number) => tracker.wrap(this.deps.snmpFactory(address, perVlanCredential(credential, vlan), options));
+        // A VRF's OSPF neighbors on Cisco are in a context of SNMPv3. One the user may not read says nothing, so it is not tracked.
+        const contextClient = credential.kind === "snmp_v3" ? (context: string) => this.deps.snmpFactory(address, { ...credential, context }, options) : undefined;
         let snapshot: DeviceSnapshot | null = null;
         try {
-          snapshot = await collectDevice(tracker.wrap(), address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient });
+          snapshot = await collectDevice(tracker.wrap(), address, system, { arp: reads.arp, fdb: reads.fdb, vlanClient, ...(contextClient ? { contextClient } : {}) });
         } catch (error) {
           if (!(error instanceof SnmpTimeoutError)) throw error;
           tracker.note("the device");
@@ -196,7 +198,7 @@ export class HostPoller {
         let sshHostKey = "";
         const wantSsh = job.sshMode === "always" || (job.sshMode === "fallback" && snapshot.neighbors.length === 0);
         const profile = profileFor(identity.platform);
-        // FortiOS has no neighbor command NerdPoll runs, so SSH would add nothing.
+        // A platform with no neighbor command: SSH would add nothing.
         if (wantSsh && job.ssh.length > 0 && neighborCommands(profile).length > 0) {
           const ssh = await this.#sshNeighbors(job, profile, run);
           if (ssh) {
@@ -204,6 +206,7 @@ export class HostPoller {
             sshHostKey = ssh.hostKey;
             snapshot.neighbors = mergeNeighbors(snapshot.neighbors, ssh.neighbors);
             applyMlag(snapshot, profile, ssh.outputs);
+            applyIpsec(snapshot, profile, ssh.outputs);
           } else applyMlag(snapshot, profile, {});
         }
         return { kind: "device", snapshot, identity, snmpCredentialId: credential.id, sshCredentialId, sshHostKey, gnmiCredentialId: null };
@@ -334,7 +337,7 @@ export class HostPoller {
     const { log } = run;
     for (const credential of job.ssh) {
       try {
-        const result = await this.deps.sshRunner.run(address, 22, credential, [...neighborCommands(profile), ...(profile.mlag?.commands ?? [])], job.hostKey, SSH_TIMEOUT_MS);
+        const result = await this.deps.sshRunner.run(address, 22, credential, [...neighborCommands(profile), ...(profile.mlag?.commands ?? []), ...(profile.ipsec?.commands ?? [])], job.hostKey, SSH_TIMEOUT_MS);
         const neighbors = parseNeighbors(profile, result.outputs);
         log(`${address}: SSH with ${credential.name} (${profile.label} commands) found ${count(neighbors.length, "neighbor")}.`);
         return { credentialId: credential.id, hostKey: result.hostKey, neighbors, outputs: result.outputs };

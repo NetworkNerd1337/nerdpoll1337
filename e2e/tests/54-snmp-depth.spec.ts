@@ -1,6 +1,7 @@
 // What SNMP says beyond a device itself (#294 to #297): Cisco's products beside the switches and routers, the access
 // points of two wireless controllers, an HSRP group and a FortiGate pair before and after a failover, and EIGRP, IS-IS,
-// and a BGP session in a VRF. This file adds its own network and deletes it at the end.
+// and a BGP session in a VRF, and OSPF inside a VRF over SNMPv3 (#335). This file adds its own network and deletes it at
+// the end.
 import type { Page } from "@playwright/test";
 import { NERDGRAM_URL, api, ensureNetwork, ensureV2c, expect, joins, scan, test } from "./lab.js";
 
@@ -124,4 +125,25 @@ test("D36 a failover is one change for each device, and an access point that lef
   await open(page, "dp-wlc1");
   await expect(page.getByRole("heading", { name: "Access points (1)" })).toBeVisible();
   await expect(page.locator("section", { has: page.locator("#device-access-points") }).locator("tbody tr")).toContainText("ap-lobby");
+});
+
+test("D63 with an SNMPv3 credential, a Cisco router's page has the OSPF neighbor inside its VRF", async ({ page }) => {
+  const client = api(page.request);
+  const created = await client.post("/credentials", { kind: "snmp_v3", name: "Lab v3 contexts", username: "poller", snmpLevel: "authPriv", authProtocol: "sha256", privProtocol: "aes", secrets: { authKey: "placeholder-auth-pass", privKey: "placeholder-priv-pass" } });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const credentialId = created.body.credential.id as number;
+  const id = await ensureNetwork(client, "SNMPv3 contexts", { targets: "203.0.113.65", snmpCredentialIds: [credentialId] });
+  try {
+    await client.del(`/networks/${networkId}`);
+    networkId = 0;
+    expect(await scan(client, id)).toMatchObject({ status: "completed", devicesFound: 1 });
+    await page.goto(`/devices?networkId=${id}`);
+    await page.getByRole("link", { name: "dp-gw1.example.com" }).click();
+    const peer = page.locator("section", { has: page.getByRole("heading", { name: /^Routing peers/ }) }).locator("tbody tr", { hasText: "OSPF" });
+    await expect(peer).toHaveCount(1);
+    for (const text of ["198.51.100.106", "192.0.2.106", "GUEST", "GigabitEthernet1/0/2", "Full"]) await expect(peer).toContainText(text);
+  } finally {
+    await client.del(`/networks/${id}`);
+    await client.del(`/credentials/${credentialId}`);
+  }
 });

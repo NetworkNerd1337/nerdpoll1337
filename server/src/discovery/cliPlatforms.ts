@@ -319,6 +319,87 @@ export function parsePanosBgpSummary(text: string): RoutingPeerSnapshot[] {
   return out;
 }
 
+/** PAN-OS's interface type and state words, as OSPF-MIB spells the states. */
+const OSPF_WORDS: Record<string, string> = { down: "Down", attempt: "Attempt", init: "Init", "2way": "2-Way", "2-way": "2-Way", "two-way": "2-Way", exstart: "ExStart", exchange: "Exchange", loading: "Loading", full: "Full" };
+
+/**
+ * PAN-OS `show routing protocol ospf neighbor` (legacy routing engine, #336):
+ * after a legend, one block of "name: value" lines for each neighbor, under a
+ * row of equals signs.
+ */
+export function parsePanosOspf(text: string): RoutingPeerSnapshot[] {
+  return text.replace(/\r/g, "").split(/^\s*={3,}.*$/m).flatMap((block) => {
+    const get = (name: string) => new RegExp(`^\\s*${name}:[ \\t]*(\\S+)`, "im").exec(block)?.[1] ?? "";
+    const remoteAddress = get("neighbor address");
+    if (isIP(remoteAddress) === 0) return [];
+    const local = get("local address binding");
+    const id = get("neighbor router ID");
+    const word = get("status").toLowerCase();
+    const state = OSPF_WORDS[word] ?? word;
+    return [
+      {
+        protocol: "ospf" as const,
+        source: "ssh" as const,
+        localInterface: "",
+        localAddress: isIP(local) && local !== "0.0.0.0" ? canonicalIp(local) : "",
+        remoteAddress: canonicalIp(remoteAddress),
+        remoteId: isIP(id) === 4 ? id : "",
+        localId: "",
+        remoteAs: null,
+        state,
+        up: state === "Full" || state === "2-Way",
+        vrf: vrfName(get("virtual router")),
+      },
+    ];
+  });
+}
+
+/**
+ * FortiOS's LLDP neighbors (#336): `diagnose lldprx neighbor details`, or from
+ * 7.6.3 `diagnose lldp rx neighbor details`. One "<number> <field>: <value>"
+ * line for each field, with or without "lldprx.neighbor." in front; a system
+ * description can go on over the next lines.
+ */
+export function parseFortiLldp(text: string): NeighborSnapshot[] {
+  const found = new Map<string, Map<string, string>>();
+  let last: { fields: Map<string, string>; name: string } | null = null;
+  for (const line of lines(text)) {
+    const row = /^\s*(?:lldp(?:rx|\.rx)\.neighbor\.)?(\d+)[. ]([a-z][a-z0-9._-]*):[ \t]*(.*)$/i.exec(line);
+    if (row) {
+      const fields = found.get(row[1]!) ?? new Map<string, string>();
+      found.set(row[1]!, fields);
+      const name = row[2]!.toLowerCase();
+      if (!fields.has(name)) fields.set(name, row[3]!.trim());
+      last = { fields, name };
+    } else if (last?.name === "system.desc.data" && line.trim()) last.fields.set(last.name, `${last.fields.get(last.name)} ${line.trim()}`.trim());
+  }
+  return [...found.values()].flatMap((fields) => {
+    const get = (name: string) => fields.get(name) ?? "";
+    const chassis = get("chassis.data");
+    const remoteName = get("system.name.data");
+    const localInterface = get("port.txt");
+    if (!localInterface || (!chassis && !remoteName)) return [];
+    const portId = get("port.id.data");
+    const portDescription = get("port.desc.data");
+    const addresses = [...fields].filter(([name]) => /^address\.\d+\.addr$/.test(name)).map(([, value]) => value);
+    const v4 = addresses.find((address) => isIP(address) === 4);
+    const v6 = addresses.find((address) => isIP(address) === 6);
+    return [
+      {
+        protocol: "lldp" as const,
+        source: "ssh" as const,
+        localInterface,
+        remoteName,
+        remoteInterface: normalizeMac(portId) && portDescription ? portDescription : portId || portDescription,
+        remotePlatform: get("system.desc.data").slice(0, 200),
+        remoteIp: v4 ?? (v6 ? canonicalIp(v6) : ""),
+        remoteChassisId: normalizeMac(chassis) || chassis,
+        remoteCapabilities: get("system.caps.enabled.txt"),
+      },
+    ];
+  });
+}
+
 // --- RouterOS -----------------------------------------------------------------
 
 /** One RouterOS item from a print command: its flags and its key=value fields. */
@@ -475,6 +556,31 @@ export function parseRouterOsBgpSessions(text: string): RoutingPeerSnapshot[] {
     });
   }
   return out;
+}
+
+/** RouterOS 6 `/routing bgp peer print status` (#336), which RouterOS 7 does not have. A peer that never answered has no router ID. */
+export function parseRouterOsBgpPeers(text: string): RoutingPeerSnapshot[] {
+  return routerOsItems(text).flatMap(({ flags, fields }) => {
+    const address = fields["remote-address"] ?? "";
+    const as = asNumber(fields["remote-as"] ?? "");
+    if (flags.includes("X") || isIP(address) === 0 || as === null) return [];
+    const local = fields["local-address"] ?? "";
+    const word = fields["state"] ?? (flags.includes("E") ? "established" : "");
+    return [
+      {
+        protocol: "bgp" as const,
+        source: "ssh" as const,
+        localInterface: "",
+        localAddress: isIP(local) ? canonicalIp(local) : "",
+        remoteAddress: canonicalIp(address),
+        remoteId: isIP(fields["remote-id"] ?? "") === 4 ? fields["remote-id"]! : "",
+        localId: "",
+        remoteAs: as,
+        state: word ? word[0]!.toUpperCase() + word.slice(1) : "Not established",
+        up: word === "established",
+      },
+    ];
+  });
 }
 
 /** IF-MIB's types for RouterOS's. */

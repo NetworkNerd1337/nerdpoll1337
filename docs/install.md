@@ -55,7 +55,7 @@ Outbound, from NerdPoll:
 | HTTPS | The cloud providers' APIs | Cloud networks |
 | HTTPS | Your outputs: NerdGram, HTTP feeds, NetBox, webhooks | The outputs you add |
 | HTTPS | Your identity provider | [Single sign-on](users.md#single-sign-on), if you use it |
-| The TCP ports of its port list, and with UDP to UDP 500, 4500, and the DTLS ports | Your devices | A [crypto scan](crypto.md), when you allow one |
+| The TCP ports of its port list, and with UDP to UDP 500, 4500, and the DTLS and QUIC ports | Your devices | A [crypto scan](crypto.md), when you allow one |
 
 Inbound, NerdPoll needs only the web port (8790 by default). The masters of a [cluster](distributed.md) also need the cluster port (8791 by default) open to the other nodes. For [device messages](discovery.md#device-messages), your devices need to reach UDP 1162 for SNMP traps and UDP 1514 for syslog, if you turn them on.
 

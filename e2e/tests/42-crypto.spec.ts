@@ -130,8 +130,8 @@ test("K51 before a network's first crypto scan, the overview shows how to start,
     // Allowed here: the first step is done, and says so.
     await expect(steps.nth(0)).toHaveClass(/done/);
     await expect(steps.nth(0)).toContainText("Done Allowed on Crypto start, with UDP on Crypto start.");
-    await expect(steps.nth(2)).toContainText("TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways and DTLS too.");
-    await expect(page.locator(".page-head")).toContainText("TLS (directly and after STARTTLS), SSH, and, over UDP, IKE and DTLS.");
+    await expect(steps.nth(2)).toContainText("TLS directly and after STARTTLS on mail, file, chat, directory, and database ports, and SSH; with UDP allowed, IKE on VPN gateways, DTLS, and QUIC too.");
+    await expect(page.locator(".page-head")).toContainText("TLS (directly and after STARTTLS), SSH, and, over UDP, IKE, DTLS, and QUIC.");
 
     // A network that does not allow crypto scans: the first step says how.
     await page.getByRole("combobox", { name: "Network", exact: true }).selectOption({ label: "Crypto closed" });
@@ -198,7 +198,7 @@ test("K29 Settings sets the crypto scan limits; Crypto scan shows what it will s
   await expect(text).toContainText("192.0.2.254:443 (fw1.example.com) HTTPS: TLS. TLS 1.3;");
   await expect(text).toContainText("192.0.2.1:22 (core1.example.com) SSH: SSH, OpenSSH_9.6. 11 key exchanges, none post-quantum;");
   await expect(text).toContainText("192.0.2.250:22 (ups1.example.com) SSH: SSH, dropbear_2012.55, but its KEXINIT is malformed: the message ends early. Skipped.");
-  await expect(text).toContainText("ssh-ed25519 not read: no key exchange in common with NerdPoll's SSH client.");
+  await expect(text).toContainText("host keys ssh-ed25519 SHA256:");
   await expect(text).toContainText("192.0.2.22:110 (access2.example.com) POP3 (STARTTLS): POP3 in plain text only. It refused STARTTLS: TLS is turned off on this server.");
   await expect(text).toContainText("192.0.2.22:25 (access2.example.com) SMTP (STARTTLS): TLS after STARTTLS. TLS 1.3, TLS 1.2;");
   await expect(text).toContainText("Done: 7 addresses, 20 open ports, 14 speaking TLS, 4 speaking SSH, 9 STARTTLS ports, 8 certificates");
@@ -436,7 +436,7 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await expect(card("Post-quantum key exchange")).toContainText("1Post-quantum key exchange25% of SSH endpoints");
   await expect(card("Offer legacy algorithms")).toContainText("1");
   await expect(card("Offer legacy algorithms")).toHaveClass(/tone-bad/);
-  await expect(card("Host keys")).toContainText("3");
+  await expect(card("Host keys")).toContainText("4");
   await expect(page.getByRole("tab", { name: /SSH/ })).toContainText("4");
 
   await card("SSH endpoints").click();
@@ -459,7 +459,7 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await expect(row("192.0.2.11").locator(".pill-bad")).toHaveText("7 legacy");
   await expect(row("192.0.2.11").locator(".crypto-host-keys .text-bad")).toHaveText("RSA 1024");
   await expect(row("192.0.2.254").locator(".pill-pq")).toContainText("Post-quantum");
-  await expect(row("192.0.2.254")).toContainText("Not read");
+  await expect(row("192.0.2.254").locator(".crypto-host-keys li")).toHaveText([/Ed25519\s*SHA256:/]);
   await expect(row("192.0.2.250")).toContainText("SSH, but its KEXINIT is malformed: the message ends early.");
 
   await card("Post-quantum key exchange").click();
@@ -475,8 +475,9 @@ test("K34 the SSH tab lists each SSH server's software, key exchange, legacy alg
   await expect(rows).toHaveCount(2);
   await page.getByRole("combobox", { name: "Key exchange", exact: true }).selectOption("");
   await page.getByRole("combobox", { name: "Host key type", exact: true }).selectOption("ssh-ed25519");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("192.0.2.1:22");
+  await expect(rows).toHaveCount(2);
+  await expect(row("192.0.2.1")).toBeVisible();
+  await expect(row("192.0.2.254")).toBeVisible();
   await page.getByRole("combobox", { name: "Host key type", exact: true }).selectOption("");
   await page.getByLabel("Search SSH endpoints").fill("dropbear");
   await page.getByLabel("Search SSH endpoints").press("Enter");
@@ -515,7 +516,10 @@ test("K35 an SSH server's details list every algorithm, mark post-quantum and le
   await expect(pq.locator(".crypto-algorithm.pill-pq").first()).toContainText("PQmlkem768nistp256-sha256");
   // The strict key exchange marker is not an algorithm, so it is not listed.
   await expect(pq.locator(".crypto-algorithm", { hasText: "kex-strict" })).toHaveCount(0);
-  await expect(pq.locator(".crypto-notes")).toHaveText("ssh-ed25519 not read: No key exchange in common with NerdPoll's SSH client.");
+  // NerdPoll's SSH client has none of these key exchanges, so the host key was read by hand (#333).
+  await expect(pq.locator(".crypto-notes")).toHaveCount(0);
+  await expect(pq.locator(".crypto-chain-item")).toHaveCount(1);
+  await expect(pq.locator(".crypto-chain-item")).toContainText("SHA256:");
   await pq.getByRole("button", { name: "Close" }).click();
 
   // edge1 signs in over SSH for discovery, which pinned its host key. The key its SSH server presents now is another one.
@@ -763,7 +767,7 @@ test("K40 the overview's post-quantum readiness counts key exchange and the key 
   await expect(certs.locator(".readiness-figure strong")).toHaveText("0 of 8");
   await expect(certs.locator(".readiness-types li")).toHaveText(["RSA5Classical", "EC3Classical"]);
   const hostKeys = readiness.getByRole("region", { name: "SSH host keys" });
-  await expect(hostKeys.locator(".readiness-types li")).toHaveText(["ecdsa-sha2-nistp3841Classical", "ssh-ed255191Classical", "ssh-rsa1Classical"]);
+  await expect(hostKeys.locator(".readiness-types li")).toHaveText(["ssh-ed255192Classical", "ecdsa-sha2-nistp3841Classical", "ssh-rsa1Classical"]);
   await certs.getByRole("button", { name: "RSA" }).click();
   await expect(page).toHaveURL(/tab=certificates/);
   await expect(page.getByRole("combobox", { name: "Key type", exact: true })).toHaveValue("RSA");

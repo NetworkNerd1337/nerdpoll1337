@@ -21,6 +21,8 @@ export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => !isC
  *   cdp, lldp  a neighbor the device reported. Drawn solid. Neighbors on the
  *              member ports of a port-channel (LAG) make one link between the
  *              two bundles, labeled with its member count, not one per port.
+ *   ipsec      an IPsec tunnel a device lists (#334), up, to the one device of the
+ *              network that holds its far address. Drawn solid.
  *   ospf, bgp, a routing adjacency that is up, between interfaces that share a
  *   eigrp,     subnet. Drawn dashed (inferred): the adjacency is real, but a
  *   isis       switch NerdPoll does not see may sit between the two ends.
@@ -52,7 +54,7 @@ export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => !isC
  * interfaces, the tunnel's link stands for both.
  */
 
-export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
+export type LinkKind = "cloud" | "cdp" | "lldp" | "ipsec" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
 
 /** A far end outside the network. deviceId is set when it is a device NerdPoll holds in another network. */
 export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string; deviceId?: number };
@@ -379,6 +381,23 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     const count = link.members!.length;
     link.label = `LAG, ${count} member${count === 1 ? "" : "s"}`;
     if (external) link.b.interface = [...new Set(link.members!.map((pair) => pair.b))].join(", ");
+  }
+
+  // 1b. IPsec tunnels, each once: the other end lists it too. A cloud gateway's tunnel is a link of its own already.
+  for (const tunnel of data.ipsecTunnels ?? []) {
+    if (!deviceIds.has(tunnel.device_id) || tunnel.up === 0) continue;
+    const ends = (holders.get(tunnel.remote_address) ?? []).filter((entry) => deviceIds.has(entry.deviceId));
+    const far = new Set(ends.map((entry) => entry.deviceId));
+    const remote = ends[0];
+    if (!remote || far.size !== 1 || remote.deviceId === tunnel.device_id || cloudIds.has(remote.deviceId) || pairs.has(pairKey(tunnel.device_id, remote.deviceId))) continue;
+    const near = tunnel.interface || (holders.get(tunnel.local_address) ?? []).find((entry) => entry.deviceId === tunnel.device_id)?.name || tunnel.name;
+    if (!near) continue;
+    // The far end by its own list, else the port that holds the address.
+    const back = data.ipsecTunnels!.find((other) => other.device_id === remote.deviceId && other.interface && (tunnel.local_address ? other.remote_address === tunnel.local_address : holders.get(other.remote_address)?.every((entry) => entry.deviceId === tunnel.device_id)));
+    add(
+      { kind: "ipsec", a: { deviceId: tunnel.device_id, interface: ownName(tunnel.device_id, near) }, b: { deviceId: remote.deviceId, interface: back ? ownName(remote.deviceId, back.interface) : remote.name }, label: "IPsec tunnel", inferred: false },
+      remote.deviceId,
+    );
   }
 
   /** The pairs a link stated outright joins: a host may have several cards, so its own links do not stop each other. */

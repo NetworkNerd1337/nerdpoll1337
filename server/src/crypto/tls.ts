@@ -112,6 +112,8 @@ export type TlsInventory = {
    * answered is not that protocol. Null elsewhere.
    */
   starttls: { protocol: StartTlsProtocol; status: StartTlsStatus; detail: string; sent: string[] } | null;
+  /** Over QUIC (#332): the QUIC versions the server has. */
+  quic?: string[];
 };
 
 export type StartTlsStatus = "upgraded" | "notOffered" | "refused" | "notService";

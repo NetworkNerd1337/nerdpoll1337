@@ -35,6 +35,7 @@ const version = (name: string) => versionText(name);
 function protocolOf(endpoint: PublicCryptoEndpoint): string {
   if (endpoint.ike) return "IKE";
   if (endpoint.ssh) return "SSH";
+  if (endpoint.quic) return "QUIC";
   if (endpoint.transport === "udp") return endpoint.tls ? "DTLS" : "other";
   if (endpoint.starttls && endpoint.starttls.status !== "upgraded") return "plain text";
   if (endpoint.tls) return endpoint.starttls ? "STARTTLS" : "TLS";

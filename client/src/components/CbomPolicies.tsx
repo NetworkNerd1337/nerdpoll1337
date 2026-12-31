@@ -16,7 +16,7 @@ const STATES = [
   { id: "partly", label: "Can, once something is off", detail: "It offers what the policy allows, and what it does not" },
   { id: "meets", label: "Meet it", detail: "Everything it offers is allowed" },
 ] as const;
-const PROTOCOL: Record<string, string> = { tls: "TLS", dtls: "DTLS", ssh: "SSH", ike: "IKE", other: "Other" };
+const PROTOCOL: Record<string, string> = { tls: "TLS", dtls: "DTLS", quic: "QUIC", ssh: "SSH", ike: "IKE", other: "Other" };
 
 const dayParts = (day: PolicyDay) => STATES.map((state) => ({ id: state.id, label: state.label.toLowerCase(), value: day.counts[state.id], className: `state-${state.id}` }));
 

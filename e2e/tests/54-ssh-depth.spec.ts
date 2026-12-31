@@ -1,8 +1,9 @@
 // What SNMP reads, read over SSH and gNMI too (#301 to #304): hosts on access ports, access points, an Arista MLAG
-// pair, the VLANs and VRFs of Comware, FortiOS, and RouterOS, and a VRRP group and an IS-IS neighbor over gNMI. This
-// file adds its own network and deletes it at the end.
+// pair, the VLANs and VRFs of Comware, FortiOS, and RouterOS, and a VRRP group and an IS-IS neighbor over gNMI. Also the
+// IPsec tunnels of a router and a firewall (#334), and what FortiOS and RouterOS 6 left out (#336). This file adds its
+// own network and deletes it at the end.
 import type { Page } from "@playwright/test";
-import { NERDGRAM_URL, api, ensureNetwork, expect, scan, test, type Api } from "./lab.js";
+import { NERDGRAM_URL, api, ensureNetwork, expect, joins, scan, test, type Api } from "./lab.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -109,4 +110,67 @@ test("D45 a switch read over gNMI has its hosts, its VRRP group, and its IS-IS n
   const peer = card(page, /^Routing peers/).locator("tbody tr");
   await expect(peer).toHaveCount(1);
   for (const text of ["IS-IS", "192.0.2.229", "Up"]) await expect(peer).toContainText(text);
+});
+
+test("D61 a router's and a firewall's pages list their IPsec tunnels with both ends, state, and algorithms, and the tunnel between them is a link", async ({ page }) => {
+  await open(page, "sd-cat1");
+  const tunnels = card(page, /^IPsec tunnels/);
+  await expect(tunnels.getByRole("heading", { name: "IPsec tunnels (3)" })).toBeVisible();
+  const row = (name: string) => tunnels.locator("tbody tr", { hasText: name });
+  for (const text of ["Up", "IKEv1", "ESP 3DES, SHA1", "Weak: IKEv1, ESP 3DES, ESP SHA1"]) await expect(row("Tunnel10")).toContainText(text);
+  for (const text of ["198.51.100.77", "Not a device here", "Up", "IKEv2 AES-CBC-256, SHA2-512, ECP-256 (19)", "ESP AES-GCM-256"]) await expect(row("Tunnel20")).toContainText(text);
+  await expect(row("Tunnel20")).not.toContainText("Weak");
+  await expect(row("Tunnel30")).toContainText("Down");
+  const [download] = await Promise.all([page.waitForEvent("download"), tunnels.getByRole("link", { name: "Export the IPsec tunnels as CSV" }).click()]);
+  expect(download.suggestedFilename()).toBe("nerdpoll-sd-cat1-ipsec-tunnels.csv");
+  await expect(card(page, /^Links/).locator("tr", { hasText: "sd-fg1" })).toContainText("IPsec tunnel");
+
+  // The firewall says no algorithm: the router does, for the same tunnel.
+  await row("Tunnel10").getByRole("link", { name: "sd-fg1" }).click();
+  await expect(page.getByRole("heading", { name: "sd-fg1", level: 1 })).toBeVisible();
+  await expect(tunnels.getByRole("heading", { name: "IPsec tunnels (2)" })).toBeVisible();
+  await expect(row("to-cat1").getByRole("link", { name: "sd-cat1" })).toBeVisible();
+  await expect(row("to-cat1")).toContainText("ESP 3DES, SHA1");
+  await expect(row("to-depot")).toContainText("The device does not say");
+
+  await page.goto(`/map?networkId=${networkId}`);
+  await expect(page.locator(".map-link > title").first()).toBeAttached();
+  const titles = await page.locator(".map-link > title").allTextContents();
+  expect(titles.filter((title) => joins(title, "sd-cat1", "sd-fg1"))).toHaveLength(1);
+});
+
+test("D62 a FortiGate's page has its LLDP neighbor, and a RouterOS 6 router's its BGP peer", async ({ page }) => {
+  await open(page, "sd-fg1");
+  const neighbor = card(page, /^Neighbors/).locator("tr", { hasText: "sd-core9.example.com" });
+  for (const text of ["port3", "Ethernet1/7", "LLDP"]) await expect(neighbor).toContainText(text);
+  await open(page, "sd-mt1");
+  const peer = card(page, /^Routing peers/).locator("tbody tr");
+  await expect(peer).toHaveCount(1);
+  for (const text of ["BGP", "192.0.2.226", "64996", "Established"]) await expect(peer).toContainText(text);
+});
+
+test("K98 Device tunnels on the VPN (IKE) tab lists each tunnel between devices once, filters them, and a weak one in use is a finding", async ({ page }) => {
+  await page.goto(`/crypto?tab=ike&networkId=${networkId}`);
+  await page.getByRole("group", { name: "VPN view" }).getByRole("button", { name: "Device tunnels" }).click();
+  await expect(page).toHaveURL(/view=device-tunnels/);
+  const rows = page.getByRole("table", { name: "IPsec tunnels" }).locator("tbody tr");
+  await expect(rows).toHaveCount(4);
+  const both = rows.filter({ hasText: "sd-fg1" }).filter({ hasText: "sd-cat1" });
+  await expect(both).toHaveCount(1);
+  await expect(both).toContainText("Tunnel10");
+  await expect(both).toContainText("to-cat1");
+  await page.getByLabel("Tunnel state").selectOption({ label: "Weak algorithm in use (1)" });
+  await expect(rows).toHaveCount(1);
+  await page.getByLabel("Tunnel state").selectOption("down");
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel("Tunnel state").selectOption("");
+  await page.getByLabel("Search device tunnels").fill("AES-GCM");
+  await page.getByLabel("Search device tunnels").press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("198.51.100.77");
+
+  await page.goto(`/crypto?tab=findings&networkId=${networkId}`);
+  const finding = page.locator("main tbody tr").filter({ hasText: "IPsec tunnel with a weak algorithm in use" });
+  await expect(finding).toHaveCount(1);
+  for (const text of ["High", "Tunnel10 to 203.0.113.85", "IKEv1, ESP 3DES, ESP SHA1"]) await expect(finding).toContainText(text);
 });

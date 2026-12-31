@@ -219,6 +219,7 @@ describe("MCP tools that read", () => {
       ["get_certificate", { id: certificate }, `/api/crypto/certificates/${certificate}`],
       ["list_ssh_servers", { networkId }, `/api/crypto/ssh?networkId=${networkId}&${paged}`],
       ["list_vpn_tunnels", {}, `/api/crypto/tunnels?${paged}`],
+      ["list_ipsec_tunnels", {}, `/api/crypto/device-tunnels?${paged}`],
       ["list_known_crypto", { kind: "snmp" }, `/api/crypto/known?kind=snmp&${paged}`],
       ["list_crypto_scans", { networkId }, `/api/crypto/scans?networkId=${networkId}&${paged}`],
       ["get_crypto_scan", { id: cryptoRun }, `/api/crypto/scans/${cryptoRun}`],

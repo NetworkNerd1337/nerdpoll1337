@@ -11,6 +11,7 @@
  * - by choice, the names of hosts and domains;
  * - unless chosen, VLAN names and the descriptions of switch ports.
  */
+import { quicVersionText } from "../crypto/quic.js";
 import { createHash } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import type { CryptoStore, PublicCryptoEndpoint } from "../crypto/store.js";
@@ -80,6 +81,9 @@ function endpointClues(endpoint: PublicCryptoEndpoint, options: ClueOptions): { 
     if (keys.length > 0) out.push({ kind: "ssh", text: `${port} SSH host keys: ${keys.join(", ")}` });
   } else if (endpoint.ike) {
     out.push({ kind: "ike", text: `${port} answers ${endpoint.ike.versions.join(" and ") || "IKE"}: a VPN gateway` });
+  } else if (endpoint.quic) {
+    const names = [...endpoint.quic.map(quicVersionText), ...endpoint.tlsVersions.map((version) => TLS_LABEL[version] ?? version)].join(", ");
+    out.push({ kind: "tls", text: `${port}${service} takes ${names || "QUIC"}${endpoint.alpn.length > 0 ? `; ALPN ${endpoint.alpn.join(", ")}` : ""}` });
   } else if (endpoint.tls) {
     const versions = endpoint.tlsVersions.map((version) => TLS_LABEL[version] ?? version).join(", ");
     out.push({ kind: "tls", text: `${port}${service} takes ${versions || (endpoint.transport === "udp" ? "DTLS" : "TLS")}${endpoint.alpn.length > 0 ? `; ALPN ${endpoint.alpn.join(", ")}` : ""}` });

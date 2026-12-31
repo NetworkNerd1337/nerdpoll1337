@@ -2,7 +2,7 @@ import type { Cbom, CbomComponent } from "./cbom.js";
 
 /**
  * A CBOM as CycloneDX 1.6 (#182), for tools that do not read 1.7 yet. 1.6 has
- * no algorithm family, curve registry, DTLS type, or certificate serial number,
+ * no algorithm family, curve registry, DTLS or QUIC type, or certificate serial number,
  * fingerprint, state, and extensions: what has a place in 1.6 goes there, and
  * the rest becomes a `nerdpoll:` property, so nothing 1.7 says is lost.
  */
@@ -56,10 +56,13 @@ function component16(component: CbomComponent): CbomComponent {
   }
   if (crypto.protocolProperties) {
     const { type, cipherSuites, ikev2TransformTypes, relatedCryptographicAssets, ...rest } = crypto.protocolProperties as Json;
-    if (type === "dtls") extra.push(["protocol", "dtls"]);
+    if (type === "dtls" || type === "quic") extra.push(["protocol", type]);
+    if (type === "quic") extra.push(["quicVersion", rest.version]);
     out.protocolProperties = {
-      type: type === "dtls" ? "tls" : type,
+      type: type === "dtls" || type === "quic" ? "tls" : type,
       ...rest,
+      // QUIC is TLS 1.3 here, so the version is TLS's.
+      ...(type === "quic" ? { version: "1.3" } : {}),
       ...(cipherSuites ? { cipherSuites: (cipherSuites as Json[]).map(({ tlsGroups: _groups, ...suite }) => suite) } : {}),
       // Two transforms can be one algorithm (AES-GCM with a 12 and a 16-byte tag): 1.6 lists algorithms, each once.
       ...(ikev2TransformTypes

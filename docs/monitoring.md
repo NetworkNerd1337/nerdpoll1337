@@ -188,7 +188,7 @@ Syncs and deliveries count whether they came after a scan or from **Sync now** o
 
 #### Certificate labels
 
-- `endpoint` is `address:port`, with `/udp` after it for DTLS, such as `192.0.2.254:4433/udp`.
+- `endpoint` is `address:port`, with `/udp` after it for DTLS and QUIC, such as `192.0.2.254:4433/udp`.
 - `chain_position` is `0` for the server's own certificate, `1` for its issuer, and so on.
 - `fingerprint` is the SHA-256 fingerprint.
 

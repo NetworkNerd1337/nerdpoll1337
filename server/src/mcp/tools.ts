@@ -150,7 +150,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups, firewall pairs, and MLAG pairs (redundancy) with who is active, a switch's spanning tree with its root and blocked ports, hardware components, a wireless controller's access points and a hypervisor host's virtual machines (at most 500 of each), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
+      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups, firewall pairs, and MLAG pairs (redundancy) with who is active, a router's or firewall's IPsec tunnels with their far ends and algorithms, a switch's spanning tree with its root and blocked ports, hardware components, a wireless controller's access points and a hypervisor host's virtual machines (at most 500 of each), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
     input: z
       .object({
         id: Id.optional().describe("The device's id, from search_devices or find_address."),

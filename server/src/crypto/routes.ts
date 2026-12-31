@@ -11,6 +11,7 @@ import { holdersOf } from "../devices/addresses.js";
 import { cryptoFindings, findingsWithCredentials, FINDING_RULES, SEVERITIES } from "./findings.js";
 import { knownCrypto, withCredentials } from "./known.js";
 import { cloudTunnels } from "./vpn.js";
+import { deviceTunnels, type DeviceTunnel } from "../devices/ipsec.js";
 import { keName } from "./ike.js";
 
 const IdParam = z.coerce.number().int().positive();
@@ -41,6 +42,8 @@ export const EndpointQuery = z
     ike: Flag.optional(),
     ikeVersion: z.enum(["IKEv2", "IKEv1"]).optional(),
     ikePostQuantum: Flag.optional(),
+    /** Only QUIC endpoints (#332), or none of them. */
+    quic: Flag.optional(),
     postQuantum: Flag.optional(),
     trusted: Flag.optional(),
     q: z.string().trim().min(1).max(200).optional(),
@@ -122,6 +125,8 @@ export const TunnelQuery = z
     q: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
+
+export const DeviceTunnelQuery = TunnelQuery.omit({ status: true }).extend({ state: z.enum(["up", "down", "unknown", "weak"]).optional() }).strict();
 
 /** A CSV takes a list's filters, without paging: every row that matches. */
 export const EndpointCsvQuery = EndpointQuery.omit({ page: true, pageSize: true });
@@ -208,6 +213,18 @@ export function cryptoRoutes(ctx: AppContext): Router {
         findings: tunnel.findings.map((finding) => ({ ...finding, severity: rules.get(finding.rule)?.severity ?? "low", title: rules.get(finding.rule)?.title ?? finding.rule })),
       }));
       res.json({ items: view, total: items.length, page, pageSize, counts });
+    }),
+  );
+
+  router.get(
+    "/device-tunnels",
+    route((req, res) => {
+      const { page, pageSize, state, ...filter } = parseWith(DeviceTunnelQuery, req.query);
+      const all = deviceTunnels(ctx.db, filter);
+      const weak = (tunnel: DeviceTunnel) => tunnel.weak.length > 0 && tunnel.state !== "down";
+      const items = all.filter((tunnel) => (!state ? true : state === "weak" ? weak(tunnel) : tunnel.state === state));
+      const counts = { all: all.length, up: all.filter((tunnel) => tunnel.state === "up").length, down: all.filter((tunnel) => tunnel.state === "down").length, weak: all.filter(weak).length };
+      res.json({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize, counts });
     }),
   );
 

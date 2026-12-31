@@ -86,6 +86,7 @@ function endpoint(overrides: Partial<PublicCryptoEndpoint> = {}): PublicCryptoEn
     pinnedHostKey: null,
     starttls: null,
     ike: null,
+    quic: null,
     lastScanId: 1,
     firstSeenAt: "2026-01-01T00:00:00.000Z",
     lastSeenAt: "2026-01-01T00:00:00.000Z",
@@ -308,8 +309,8 @@ describe("findings of a crypto scan", () => {
           { type: "EC", count: 3, postQuantum: false },
         ],
         hostKeys: [
+          { type: "ssh-ed25519", count: 2, postQuantum: false },
           { type: "ecdsa-sha2-nistp384", count: 1, postQuantum: false },
-          { type: "ssh-ed25519", count: 1, postQuantum: false },
           { type: "ssh-rsa", count: 1, postQuantum: false },
         ],
       },

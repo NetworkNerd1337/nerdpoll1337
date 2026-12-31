@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Database } from "../src/db/database.js";
 import { MIGRATIONS } from "../src/db/migrations.js";
 import { collectDevice } from "../src/discovery/collect.js";
-import { setBgpPeer3, setCiscoVrfs, setDraftVrf, setEigrp, setIsis } from "./depthMibs.js";
+import { setBgpPeer3, setCiscoVrfs, setContextOspf, setDraftVrf, setEigrp, setIsis } from "./depthMibs.js";
 import { adminAgent, fakeSnmpFactory, makeTestApp, syntheticDevice, type FakeAgent, type TestApp } from "./helpers.js";
 
 let test: TestApp | undefined;
@@ -54,6 +54,33 @@ describe("EIGRP and IS-IS over SNMP", () => {
     const adjacency = [{ ifIndex: 1, systemId: "1920.0000.2002", addresses: ["198.51.100.2"] }];
     expect((await poll(setIsis(router(), "cisco", "1920.0000.2001", adjacency))).routingPeers).toMatchObject([{ protocol: "isis", localInterface: "Gi0/0", remoteAddress: "198.51.100.2", up: true }]);
     expect((await poll(setIsis(router(JUNOS), "cisco", "1920.0000.2001", adjacency))).routingPeers).toEqual([]);
+  });
+});
+
+describe("OSPF inside VRFs over SNMPv3 (#335)", () => {
+  const V3 = { id: 1, name: "lab", kind: "snmp_v3" as const, username: "nerdpoll", level: "noAuthNoPriv" as const };
+  const contexts = [
+    { context: "ctx-a", vrf: "CUST-A", routerId: "192.0.2.201", neighbors: [{ address: "203.0.113.2", routerId: "192.0.2.202" }] },
+    { context: "ctx-b", vrf: "CUST-B" },
+    // A context for the default table names no VRF: it is what the plain view shows.
+    { context: "ctx-0", vrf: "", neighbors: [{ address: "198.51.100.9", routerId: "192.0.2.209" }] },
+  ];
+  const agent = (facts: typeof CISCO) => setContextOspf(syntheticDevice({ sysName: "r1", ...facts, community: COMMUNITY, interfaces: [PORTS[0]!, { ...PORTS[1]!, vrf: "CUST-A" }], ospf: [{ address: "198.51.100.2", routerId: "192.0.2.203" }] }), contexts);
+  const read = async (facts: typeof CISCO, withContexts = true) => {
+    const factory = fakeSnmpFactory({ [HOST]: agent(facts) });
+    const options = { port: 161, timeoutMs: 250, retries: 0 };
+    const asked: string[] = [];
+    const contextClient = (context: string) => (asked.push(context), factory(HOST, { ...V3, context } as never, options));
+    const found = await collectDevice(factory(HOST, V3 as never, options), HOST, undefined, withContexts ? { contextClient } : {});
+    return { asked, peers: found.routingPeers.map((peer) => [peer.remoteAddress, peer.remoteId, peer.localId, peer.vrf, peer.localInterface, peer.state]) };
+  };
+
+  it("reads the context of each VRF, and goes on after one it may not read", async () => {
+    const plain = ["198.51.100.2", "192.0.2.203", "", "", "Gi0/0", "Full"];
+    expect(await read(CISCO)).toEqual({ asked: ["ctx-a", "ctx-b"], peers: [plain, ["203.0.113.2", "192.0.2.202", "192.0.2.201", "CUST-A", "Gi0/1", "Full"]] });
+    expect(await read(CISCO, false)).toEqual({ asked: [], peers: [plain] });
+    // Another vendor's device is not asked.
+    expect(await read(JUNOS)).toEqual({ asked: [], peers: [plain] });
   });
 });
 

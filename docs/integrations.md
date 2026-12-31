@@ -77,7 +77,7 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
 
 It is the same data the device pages and NerdGram's diagrams come from, with the same rules for links:
 
-- **CDP, LLDP, and cloud links**, and the inferred routing and shared-subnet links, are each listed once.
+- **CDP, LLDP, IPsec tunnel, and cloud links**, and the inferred routing and shared-subnet links, are each listed once.
 - **A port-channel** is one link, with its member ports.
 - **A host NerdPoll does not poll** that [a person named](features.md#unknown-hosts) has `identified` on its end of the link. See [Topology links](api.md#topology-links).
 

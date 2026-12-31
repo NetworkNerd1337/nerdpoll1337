@@ -38,7 +38,7 @@ test("S8 the landing page says what NerdPoll does, under the sign-in form, and f
     "gNMI",
     "AWS, Azure, and Google Cloud",
     "Agents on your switches",
-    "TLS, SSH, IKE, and DTLS",
+    "TLS, SSH, IKE, and QUIC",
   ]);
   await expect(tour.locator(".flow-side", { hasText: "It feeds" }).locator("li strong")).toHaveText([
     "NerdGram1337",

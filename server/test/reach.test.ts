@@ -354,7 +354,7 @@ describe("SSH discovery", () => {
     expect(ios.interfaces.map((item: { name: string }) => item.name)).toEqual(["GigabitEthernet1/0/1", "Vlan100"]);
     expect(ios.neighbors[0]).toMatchObject({ source: "ssh", protocol: "cdp", remoteName: "core1.example.com", remoteIp: "192.0.2.1" });
     const iosCommands = seen.filter((call) => call.host === "192.0.2.90").flatMap((call) => call.commands);
-    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ap summary", "show ip ospf neighbor", "show ip bgp summary", "show ipv6 ospf neighbor", "show bgp ipv6 unicast summary", "show ip bgp vpnv4 all neighbors | include BGP neighbor is|remote router ID|BGP state|Local host:", "show bgp vpnv6 unicast all neighbors | include BGP neighbor is|remote router ID|BGP state|Local host:", "show etherchannel summary", "show ip vrf interfaces", "show vlan brief", "show interfaces trunk"]);
+    expect(iosCommands).toEqual(["show version", "show interfaces", "show cdp neighbors detail", "show lldp neighbors detail", "show ap summary", "show crypto ipsec sa", "show crypto ikev2 sa", "show crypto isakmp sa", "show ip ospf neighbor", "show ip bgp summary", "show ipv6 ospf neighbor", "show bgp ipv6 unicast summary", "show ip bgp vpnv4 all neighbors | include BGP neighbor is|remote router ID|BGP state|Local host:", "show bgp vpnv6 unicast all neighbors | include BGP neighbor is|remote router ID|BGP state|Local host:", "show etherchannel summary", "show ip vrf interfaces", "show vlan brief", "show interfaces trunk"]);
     // Read-only: every command shows, displays, gets, or prints.
     for (const call of seen) for (const command of call.commands) expect(command).toMatch(READ_ONLY);
 
@@ -402,7 +402,7 @@ describe("SSH discovery", () => {
     });
     const { admin, snmpId, sshId } = await setup({ "198.51.100.92": junos }, { sshRunner: sshLab({ "198.51.100.92": SSH_ONLY_JUNOS }, seen) });
     const { log } = await scan(admin, { targets: "198.51.100.92", snmpCredentialIds: [snmpId], sshCredentialIds: [sshId], sshMode: "fallback" });
-    expect(seen.map((call) => call.commands)).toEqual([["show lldp neighbors"]]);
+    expect(seen.map((call) => call.commands)).toEqual([["show lldp neighbors", "show security ipsec security-associations detail", "show security ike security-associations detail"]]);
     expect(log).toMatch(/SSH with Lab SSH \(Juniper Junos commands\) found 1 neighbor/);
     const device = await deviceByName(admin, "br-sw8.example.com");
     expect(device.device.polledVia).toBe("snmp");

@@ -22,7 +22,7 @@ export type CryptoChangeKind = "new" | "gone" | "certificate";
 /** One thing a crypto scan found changed since the scan before it (#92). */
 export type CryptoScanChange = { kind: CryptoChangeKind; address: string; port: number; service: string; detail: string; transport: Transport };
 
-/** TCP, or UDP for IKE and DTLS (#93). */
+/** TCP, or UDP for IKE and DTLS (#93), and QUIC (#332). */
 export type Transport = "tcp" | "udp";
 
 export type CryptoScanRow = {
@@ -50,6 +50,7 @@ export type CryptoScanRow = {
   datagrams: number;
   ike_endpoints: number;
   dtls_endpoints: number;
+  quic_endpoints: number;
   error: string;
   log: string;
   created_at: string;
@@ -83,11 +84,12 @@ export type PublicCryptoScan = {
   portTier: PortTier;
   /** What changed since the scan before; null for a network's first scan, which has nothing to compare with. */
   changes: { endpointsNew: number; endpointsGone: number; certificatesChanged: number } | null;
-  /** UDP (#93): the UDP ports it tried on each address (0 when the network's crypto scans do not use UDP), the datagrams it sent, and the IKE and DTLS endpoints it found. */
+  /** UDP (#93): the UDP ports it tried on each address (0 when the network's crypto scans do not use UDP), the datagrams it sent, and the IKE, DTLS, and QUIC endpoints it found. */
   udpPorts: number;
   datagrams: number;
   ikeEndpoints: number;
   dtlsEndpoints: number;
+  quicEndpoints: number;
   error: string;
   createdAt: string;
   startedAt: string | null;
@@ -115,6 +117,8 @@ type EndpointRow = {
   name_matches: number;
   handshakes: number;
   incomplete: number;
+  /** The versions of QUIC, as JSON. Empty where QUIC was not spoken (#332). */
+  quic_versions: string;
   ssh: number;
   ssh_banner: string;
   ssh_algorithms: string;
@@ -218,7 +222,7 @@ export type PublicCryptoEndpoint = {
   networkName: string;
   address: string;
   port: number;
-  /** tcp, or udp for IKE and DTLS (#93). */
+  /** tcp, or udp for IKE and DTLS (#93), and QUIC (#332). */
   transport: Transport;
   service: string;
   servername: string;
@@ -264,6 +268,8 @@ export type PublicCryptoEndpoint = {
   starttls: { protocol: StartTlsProtocol; label: string; status: "upgraded" | "notOffered" | "refused"; detail: string; sent: string[] } | null;
   /** On an IKE port (#93): the versions that answered, what the gateway chose, and each transform it takes. Null elsewhere. */
   ike: IkeFound | null;
+  /** On a QUIC port (#332): its versions, such as QUICv1. What TLS 1.3 it carries is in the TLS fields. Null elsewhere. */
+  quic: string[] | null;
   lastScanId: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -309,6 +315,8 @@ export type EndpointFilter = {
   ikeVersion?: "IKEv2" | "IKEv1";
   /** IKE endpoints that take ML-KEM (true), or that do not (false). */
   ikePostQuantum?: boolean;
+  /** Only QUIC endpoints (true), or only those that are not (false). */
+  quic?: boolean;
   /** Free text: address, service, name, certificate subject, or SSH software. */
   q?: string;
 };
@@ -343,11 +351,12 @@ export type CryptoSummary = {
   starttlsEndpoints: number;
   starttlsUpgraded: number;
   starttlsMissing: number;
-  /** UDP (#93): IKE endpoints, those that offer a post-quantum key exchange (RFC 9370), those that still take IKEv1, and DTLS endpoints. */
+  /** UDP (#93): IKE endpoints, those that offer a post-quantum key exchange (RFC 9370), those that still take IKEv1, and DTLS and QUIC endpoints. */
   ikeEndpoints: number;
   ikePostQuantum: number;
   ikeV1: number;
   dtlsEndpoints: number;
+  quicEndpoints: number;
   /**
    * Post-quantum readiness (#91): of the endpoints whose key exchange NerdPoll
    * read (a completed TLS handshake, an SSH KEXINIT, or an IKEv2 proposal chosen), how many offer a
@@ -376,6 +385,8 @@ export type EndpointRecord = {
   transport?: Transport;
   /** An IKE port's answer (#93). */
   ike?: IkeFound;
+  /** The versions of a QUIC port (#332). */
+  quic?: string[];
   service: string;
   servername: string;
   tls: boolean;
@@ -493,6 +504,7 @@ export class CryptoStore {
       datagrams: row.datagrams ?? 0,
       ikeEndpoints: row.ike_endpoints ?? 0,
       dtlsEndpoints: row.dtls_endpoints ?? 0,
+      quicEndpoints: row.quic_endpoints ?? 0,
       error: row.error,
       createdAt: row.created_at,
       startedAt: row.started_at,
@@ -537,11 +549,12 @@ export class CryptoStore {
       datagrams?: number;
       ikeEndpoints?: number;
       dtlsEndpoints?: number;
+      quicEndpoints?: number;
     },
   ): void {
     this.db.run(
       `UPDATE crypto_scans SET hosts_done = ?, connections = ?, open_ports = ?, tls_endpoints = ?, ssh_endpoints = ?, starttls_endpoints = ?, certificates = ?,
-         datagrams = ?, ike_endpoints = ?, dtls_endpoints = ? WHERE id = ?`,
+         datagrams = ?, ike_endpoints = ?, dtls_endpoints = ?, quic_endpoints = ? WHERE id = ?`,
       [
         fields.hostsDone,
         fields.connections,
@@ -553,6 +566,7 @@ export class CryptoStore {
         fields.datagrams ?? 0,
         fields.ikeEndpoints ?? 0,
         fields.dtlsEndpoints ?? 0,
+        fields.quicEndpoints ?? 0,
         id,
       ],
     );
@@ -711,6 +725,7 @@ export class CryptoStore {
         record.starttls?.detail ?? "",
         JSON.stringify(record.starttls?.sent ?? []),
         record.ike ? JSON.stringify(record.ike) : "",
+        record.quic ? JSON.stringify(record.quic) : "",
         record.scanId,
         seenAt,
       ];
@@ -728,7 +743,7 @@ export class CryptoStore {
           `UPDATE crypto_endpoints SET service = ?, servername = ?, tls = ?, note = ?, tls_versions = ?, suites = ?, groups = ?, alpn = ?,
              negotiated = ?, trusted = ?, trust_error = ?, name_matches = ?, handshakes = ?, incomplete = ?, ssh = ?, ssh_banner = ?,
              ssh_algorithms = ?, ssh_legacy = ?, ssh_post_quantum = ?, ssh_host_key_notes = ?, starttls = ?, starttls_status = ?,
-             starttls_detail = ?, starttls_sent = ?, ike = ?, last_scan_id = ?, last_seen_at = ?
+             starttls_detail = ?, starttls_sent = ?, ike = ?, quic_versions = ?, last_scan_id = ?, last_seen_at = ?
            WHERE id = ?`,
           [...values, id],
         );
@@ -738,8 +753,8 @@ export class CryptoStore {
         id = this.db.run(
           `INSERT INTO crypto_endpoints (service, servername, tls, note, tls_versions, suites, groups, alpn, negotiated, trusted, trust_error,
              name_matches, handshakes, incomplete, ssh, ssh_banner, ssh_algorithms, ssh_legacy, ssh_post_quantum, ssh_host_key_notes,
-             starttls, starttls_status, starttls_detail, starttls_sent, ike, last_scan_id, last_seen_at, network_id, address, transport, port, first_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             starttls, starttls_status, starttls_detail, starttls_sent, ike, quic_versions, last_scan_id, last_seen_at, network_id, address, transport, port, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [...values, record.networkId, record.address, transport, record.port, seenAt],
         ).lastInsertRowid;
       }
@@ -804,8 +819,8 @@ export class CryptoStore {
   }
 
   private forget(where: string, params: (string | number)[]): GoneEndpoint[] {
-    const gone = this.db.all<{ address: string; port: number; transport: Transport; service: string; tls: number; ssh: number; ike: string }>(
-      `SELECT address, port, transport, service, tls, ssh, ike FROM crypto_endpoints WHERE ${where} ORDER BY address, transport, port`,
+    const gone = this.db.all<{ address: string; port: number; transport: Transport; service: string; tls: number; ssh: number; ike: string; quic_versions: string }>(
+      `SELECT address, port, transport, service, tls, ssh, ike, quic_versions FROM crypto_endpoints WHERE ${where} ORDER BY address, transport, port`,
       params,
     );
     if (gone.length > 0) this.db.run(`DELETE FROM crypto_endpoints WHERE ${where}`, params);
@@ -814,7 +829,7 @@ export class CryptoStore {
       port: row.port,
       transport: row.transport,
       service: row.service,
-      what: row.ike ? "was IKE" : row.ssh ? "was SSH" : row.tls ? (row.transport === "udp" ? "was DTLS" : "was TLS") : "was open",
+      what: row.ike ? "was IKE" : row.quic_versions ? "was QUIC" : row.ssh ? "was SSH" : row.tls ? (row.transport === "udp" ? "was DTLS" : "was TLS") : "was open",
     }));
   }
 
@@ -941,6 +956,7 @@ export class CryptoStore {
             }
           : null,
       ike: row.ike ? json<IkeFound | null>(row.ike, null) : null,
+      quic: row.quic_versions ? json<string[]>(row.quic_versions, []) : null,
       lastScanId: row.last_scan_id,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
@@ -990,6 +1006,7 @@ export class CryptoStore {
       params.push(filter.transport);
     }
     if (filter.ike !== undefined) where.push(filter.ike ? "e.ike <> ''" : "e.ike = ''");
+    if (filter.quic !== undefined) where.push(filter.quic ? "e.quic_versions <> ''" : "e.quic_versions = ''");
     if (filter.ikeVersion) {
       where.push("e.ike <> '' AND EXISTS (SELECT 1 FROM json_each(e.ike, '$.versions') WHERE value = ?)");
       params.push(filter.ikeVersion);
@@ -1250,6 +1267,7 @@ export class CryptoStore {
         ikePq: number;
         ikeV1: number;
         dtls: number;
+        quic: number;
       }>(
         `SELECT COUNT(*) AS endpoints, COALESCE(SUM(e.tls), 0) AS tls,
             COALESCE(SUM(CASE WHEN e.tls = 1 AND EXISTS (SELECT 1 FROM json_each(e.tls_versions) WHERE value IN ('SSLv3', 'TLSv1', 'TLSv1.1', 'DTLSv1')) THEN 1 ELSE 0 END), 0) AS legacy,
@@ -1270,10 +1288,11 @@ export class CryptoStore {
             COALESCE(SUM(CASE WHEN e.ike <> '' THEN 1 ELSE 0 END), 0) AS ike,
             COALESCE(SUM(CASE WHEN e.ike <> '' THEN CASE WHEN json_extract(e.ike, '$.postQuantum') = 1 THEN 1 ELSE 0 END ELSE 0 END), 0) AS ikePq,
             COALESCE(SUM(CASE WHEN e.ike <> '' THEN CASE WHEN EXISTS (SELECT 1 FROM json_each(e.ike, '$.versions') WHERE value = 'IKEv1') THEN 1 ELSE 0 END ELSE 0 END), 0) AS ikeV1,
-            COALESCE(SUM(CASE WHEN e.transport = 'udp' AND e.tls = 1 THEN 1 ELSE 0 END), 0) AS dtls
+            COALESCE(SUM(CASE WHEN e.transport = 'udp' AND e.tls = 1 AND e.quic_versions = '' THEN 1 ELSE 0 END), 0) AS dtls,
+            COALESCE(SUM(CASE WHEN e.quic_versions <> '' THEN 1 ELSE 0 END), 0) AS quic
            FROM crypto_endpoints e ${scope}`,
         params,
-      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0, starttls: 0, starttlsUp: 0, starttlsMissing: 0, kex: 0, kexPq: 0, ike: 0, ikePq: 0, ikeV1: 0, dtls: 0 };
+      ) ?? { endpoints: 0, tls: 0, legacy: 0, pq: 0, tls13: 0, untrusted: 0, ssh: 0, sshPq: 0, sshLegacy: 0, starttls: 0, starttlsUp: 0, starttlsMissing: 0, kex: 0, kexPq: 0, ike: 0, ikePq: 0, ikeV1: 0, dtls: 0, quic: 0 };
     const hostKeys =
       this.db.get<{ n: number }>(
         `SELECT COUNT(DISTINCT ek.host_key_id) AS n FROM crypto_endpoint_host_keys ek JOIN crypto_endpoints e ON e.id = ek.endpoint_id ${scope}`,
@@ -1327,6 +1346,7 @@ export class CryptoStore {
       ikePostQuantum: counts.ikePq,
       ikeV1: counts.ikeV1,
       dtlsEndpoints: counts.dtls,
+      quicEndpoints: counts.quic,
       readiness: { keyExchange: { endpoints: counts.kex, postQuantum: counts.kexPq }, certificateKeys, hostKeys: hostKeyTypes },
       lastScan: last ? this.scanToPublic(last) : null,
     };

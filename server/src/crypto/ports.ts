@@ -13,22 +13,25 @@ export type CryptoPort = { port: number; service: string };
 
 /**
  * The UDP ports a crypto scan tries when the network asks for UDP (#93): IKE
- * on VPN gateways, and DTLS. UDP 443 is left out: QUIC there needs a QUIC
- * client. docs/crypto.md lists the same, and cryptoUdp.test.ts fails if the two differ.
+ * on VPN gateways, DTLS, and QUIC (#332), which HTTP/3, DNS, and SMB use.
+ * docs/crypto.md lists the same, and cryptoUdp.test.ts fails if the two differ.
  */
 export type UdpPort = CryptoPort & {
-  protocol: "ike" | "dtls";
+  protocol: "ike" | "dtls" | "quic";
   /**
    * About the most datagrams the port takes when it answers, for the estimate: on 500, the broad
    * IKE_SA_INIT, a cookie and a key exchange retry, one question per transform (questions() in
    * ike.ts), and two IKEv1 Main Modes; on 4500, the broad question; for DTLS, each version and up to
-   * 16 more suites at the best one. A gateway that asks for a cookie every time takes more.
+   * 16 more suites at the best one; for QUIC, the version question, a whole handshake, and one question
+   * per group and suite. A gateway that asks for a cookie every time takes more.
    */
   datagrams: number;
 };
 
 export const UDP_PORTS: readonly UdpPort[] = [
+  { port: 443, service: "HTTP/3 and SMB over QUIC", protocol: "quic", datagrams: 25 },
   { port: 500, service: "IKE (IPsec VPN)", protocol: "ike", datagrams: 33 },
+  { port: 853, service: "DNS over QUIC", protocol: "quic", datagrams: 25 },
   { port: 3391, service: "Remote Desktop Gateway (DTLS)", protocol: "dtls", datagrams: 23 },
   { port: 4433, service: "DTLS VPN (F5 and others)", protocol: "dtls", datagrams: 23 },
   { port: 4500, service: "IKE NAT traversal (IPsec VPN)", protocol: "ike", datagrams: 3 },

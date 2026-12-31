@@ -29,6 +29,7 @@ import {
 import {
   parseFortiAggregates,
   parseFortiInterfaces,
+  parseFortiLldp,
   parseFortiSettings,
   parseFortiVlans,
   parseFortiVrfs,
@@ -36,8 +37,10 @@ import {
   parsePanosBgpSummary,
   parsePanosInterfaces,
   parsePanosLldp,
+  parsePanosOspf,
   parsePanosVirtualRouters,
   parseRouterOsAddresses,
+  parseRouterOsBgpPeers,
   parseRouterOsBgpSessions,
   parseRouterOsBonds,
   parseRouterOsInterfaces,
@@ -50,6 +53,7 @@ import { forwardingEntries, interfaceNamed as findInterface, parseApSummary, par
 import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
 import type { AccessPointSnapshot } from "./accessPoints.js";
+import { mergeTunnels, parseFortiIpsec, parseIosIpsec, parseJunosIpsec, parsePanosIpsec, type IpsecTunnelSnapshot } from "./ipsec.js";
 import type { RedundancySnapshot } from "./redundancy.js";
 import { parseCiscoStyleVlans, parseComwareVlans, parseDisplayVlan, parseJunosVlans } from "./vlanText.js";
 import type { PortVlans, VlanReading } from "./vlans.js";
@@ -63,9 +67,10 @@ import type { PortVlans, VlanReading } from "./vlans.js";
 
 /**
  * The only command forms NerdPoll sends: show, display, get, or a RouterOS menu's print; for configuration
- * backups (#134) also FortiOS's bare `show` and RouterOS's `/export terse`, which print the configuration.
+ * backups (#134) also FortiOS's bare `show` and RouterOS's `/export terse`, which print the configuration. FortiOS lists its LLDP
+ * neighbors only under `diagnose` (#336): those two commands, word for word, and no other of that menu.
  */
-export const READ_ONLY = /^(?:show|(?:show|display|get) [\w ./|:-]+|\/[a-z][a-z0-9 /-]* print(?: terse| detail)?|\/export terse)$/;
+export const READ_ONLY = /^(?:show|(?:show|display|get) [\w ./|:-]+|\/[a-z][a-z0-9 /-]* print(?: terse| detail| status)?|\/export terse|diagnose lldp(?:rx| rx) neighbor details)$/;
 
 /** A command that lists routing peers, and the parser for its output. */
 export type RoutingCommand = { command: string; parse: (text: string) => RoutingPeerSnapshot[] };
@@ -90,12 +95,14 @@ export type SshProfile = {
   accessPoints?: { command: string; platform: RegExp; parse: (text: string) => AccessPointSnapshot[] | undefined };
   /** The commands that say which switch this one acts as one with (#301), where no MIB does. */
   mlag?: { commands: string[]; parse: (outputs: string[], interfaces: InterfaceSnapshot[], neighbors: NeighborSnapshot[]) => RedundancySnapshot[] | null };
+  /** The commands that list IPsec tunnels (#334). None of them prints a key. */
+  ipsec?: { commands: string[]; parse: (outputs: (string | undefined)[]) => IpsecTunnelSnapshot[] | undefined };
   ospf: RoutingCommand | null;
   bgp: RoutingCommand | null;
   /** OSPFv3 neighbors, and the IPv6 BGP summary where the IPv4 one does not list IPv6 sessions. */
   ospfv3: RoutingCommand | null;
   bgpv6: RoutingCommand | null;
-  /** BGP sessions the summaries leave out: IOS's inside a VRF (#329). */
+  /** BGP sessions the first command leaves out: IOS's inside a VRF (#329), and RouterOS 6's. */
   bgpVrfs?: RoutingCommand[];
   /** The command that lists port-channel (LAG) members. */
   bundles: { command: string; parse: (text: string) => BundleMember[] } | null;
@@ -144,6 +151,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arpv6: "show ipv6 neighbors",
     macs: { command: "show mac address-table", parse: parseMacTable },
     accessPoints: { command: "show ap summary", platform: /IOS-XE/i, parse: parseApSummary },
+    ipsec: { commands: ["show crypto ipsec sa", "show crypto ikev2 sa", "show crypto isakmp sa"], parse: parseIosIpsec },
     ospf: ospf("show ip ospf neighbor"),
     bgp: bgp("show ip bgp summary"),
     ospfv3: ospfv3("show ipv6 ospf neighbor"),
@@ -200,6 +208,7 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     arp: "show arp no-resolve",
     arpv6: "show ipv6 neighbors",
     macs: { command: "show ethernet-switching table", parse: parseJunosMacTable },
+    ipsec: { commands: ["show security ipsec security-associations detail", "show security ike security-associations detail"], parse: parseJunosIpsec },
     ospf: ospf("show ospf neighbor"),
     bgp: bgp("show bgp summary"),
     ospfv3: ospfv3("show ospf3 neighbor"),
@@ -255,8 +264,10 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     identity: [VERSION_COMMANDS.fortios],
     interfaces: { command: "get system interface physical", parse: parseFortiInterfaces },
     more: { command: FORTI_SETTINGS, parse: parseFortiSettings },
-    neighbors: [],
+    // The second is the first's name from FortiOS 7.6.3 on. Each release refuses the other one.
+    neighbors: ["diagnose lldprx neighbor details", "diagnose lldp rx neighbor details"].map((command) => ({ command, parse: parseFortiLldp })),
     arp: "get system arp",
+    ipsec: { commands: ["get vpn ipsec tunnel summary"], parse: parseFortiIpsec },
     ospf: ospf("get router info ospf neighbor"),
     bgp: bgp("get router info bgp summary"),
     ospfv3: null,
@@ -273,7 +284,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interface all", parse: parsePanosInterfaces },
     neighbors: [{ command: "show lldp neighbors all", parse: parsePanosLldp }],
     arp: "show arp all",
-    ospf: null,
+    ipsec: { commands: ["show vpn ipsec-sa", "show vpn ike-sa"], parse: parsePanosIpsec },
+    ospf: { command: "show routing protocol ospf neighbor", parse: parsePanosOspf },
     bgp: { command: "show routing protocol bgp summary", parse: parsePanosBgpSummary },
     ospfv3: null,
     bgpv6: null,
@@ -294,6 +306,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     macs: { command: "/interface bridge host print terse", parse: parseRouterOsHosts },
     ospf: { command: "/routing ospf neighbor print", parse: parseRouterOsOspf },
     bgp: { command: "/routing bgp session print", parse: parseRouterOsBgpSessions },
+    // RouterOS 6's sessions (#336).
+    bgpVrfs: [{ command: "/routing bgp peer print status", parse: parseRouterOsBgpPeers }],
     ospfv3: null,
     bgpv6: null,
     bundles: { command: "/interface bonding print terse", parse: parseRouterOsBonds },
@@ -354,6 +368,13 @@ export function applyMlag(snapshot: DeviceSnapshot, profile: SshProfile, outputs
   else read.unanswered.push("mlag");
 }
 
+/** Add the IPsec tunnels the commands list to what SNMP read (#334). */
+export function applyIpsec(snapshot: DeviceSnapshot, profile: SshProfile, outputs: Record<string, string>): void {
+  if (!profile.ipsec) return;
+  const tunnels = mergeTunnels(snapshot.ipsecTunnels, profile.ipsec.parse(profile.ipsec.commands.map((command) => outputs[command])));
+  if (tunnels) snapshot.ipsecTunnels = tunnels;
+}
+
 /** What a full poll over SSH asks for beside what it always does. platform is what the version output named. */
 export type PollReads = { arp: boolean; fdb?: boolean; platform?: string };
 
@@ -392,6 +413,7 @@ export function pollCommands(profile: SshProfile, options: PollReads): string[] 
     ...(options.fdb && profile.macs ? [profile.macs.command] : []),
     ...(profile.accessPoints?.platform.test(options.platform ?? "") ? [profile.accessPoints.command] : []),
     ...(profile.mlag?.commands ?? []),
+    ...(profile.ipsec?.commands ?? []),
     ...routingCommands(profile).map((item) => item.command),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
@@ -517,5 +539,6 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
     ...(accessPoints ? { accessPoints } : {}),
   };
   applyMlag(snapshot, profile, outputs);
+  applyIpsec(snapshot, profile, outputs);
   return { facts, snapshot };
 }

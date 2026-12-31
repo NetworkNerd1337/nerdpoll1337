@@ -183,8 +183,8 @@ export function NetworksPage() {
                             Crypto scans allowed
                           </span>
                           {network.cryptoUdp ? (
-                            <span className="pill crypto-udp-pill" title="Crypto scans also try IKE on UDP 500 and 4500, and DTLS on 4433, 3391, and 5684">
-                              + UDP: IKE, DTLS
+                            <span className="pill crypto-udp-pill" title="Crypto scans also try IKE on UDP 500 and 4500, DTLS on 4433, 3391, and 5684, and QUIC on 443 and 853">
+                              + UDP: IKE, DTLS, QUIC
                             </span>
                           ) : null}
                         </div>
@@ -978,9 +978,9 @@ function CryptoPortsFields({ form, set }: { form: NetworkInput; set: SetField })
       <label className={`scope-option udp-option${form.cryptoUdp ? " selected" : ""}`}>
         <input type="checkbox" checked={form.cryptoUdp} onChange={(event) => set("cryptoUdp", event.target.checked)} />
         <span>
-          <strong>Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684)</strong>
+          <strong>Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853)</strong>
           <span className="muted small">
-            Reads what VPN gateways take in IKE, and what DTLS services offer. NerdPoll stops at the gateway&apos;s first answer and never sends IKE_AUTH, but
+            Reads what VPN gateways take in IKE, and what DTLS and QUIC services offer. NerdPoll stops at the gateway&apos;s first answer and never sends IKE_AUTH, but
             gateways log each probe as a failed negotiation: tell the people who run them first.
           </span>
         </span>
@@ -1145,7 +1145,7 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
                 Ports: <strong>{tierTitle(p.portTier)}</strong>, as the network&apos;s settings choose. Each open
                 port that speaks TLS gets up to a few dozen more handshakes to list what it accepts, and each SSH server one more connection per host key type. The
                 rate and limits are on Settings.
-                {p.udpPorts > 0 ? " UDP is on: IKE_SA_INIT to 500 and 4500, which VPN gateways log as failed negotiations, and DTLS ClientHellos to 4433, 3391, and 5684." : ""}
+                {p.udpPorts > 0 ? " UDP is on: IKE_SA_INIT to 500 and 4500, which VPN gateways log as failed negotiations, DTLS ClientHellos to 4433, 3391, and 5684, and QUIC openings to 443 and 853." : ""}
               </p>
               {p.portTier === "all" || p.ports >= WIDE_PORTS ? (
                 <Banner kind="warn">
@@ -1158,7 +1158,7 @@ function CryptoScanDialog({ network, perSecond, onClose }: { network: Network; p
         </div>
         <Banner kind="info">
           Only TCP connects, TLS handshakes (after STARTTLS where a service needs it, with no login or message), and SSH openings that name NerdPoll and end before login are sent
-          {network.cryptoUdp ? ", and over UDP the first message of IKE (never IKE_AUTH) and DTLS ClientHellos," : ","} {cryptoFrom(p?.nodes ?? [])}.
+          {network.cryptoUdp ? ", and over UDP the first message of IKE (never IKE_AUTH), DTLS ClientHellos, and QUIC openings up to the server's certificate," : ","} {cryptoFrom(p?.nodes ?? [])}.
           Nothing is spoofed, hidden, or randomized, so your security tools see the scan plainly.
         </Banner>
         <div className="form-actions">

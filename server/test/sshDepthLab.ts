@@ -3,13 +3,39 @@
 // and placeholder serial numbers.
 //
 //   sd-cat1 (.80)   Catalyst switch: hosts on Gi1/0/5 and Gi1/0/6, an uplink with a CDP neighbor, a trunk,
-//                   and a BGP session in the VRF CUST-A
+//                   a BGP session in the VRF CUST-A, and IPsec tunnels, one to sd-fg1
 //   sd-wlc1 (.81)   Catalyst 9800 with two access points, one that left
 //   sd-ar1 (.82)    Arista switches in the MLAG domain rack1; sd-ar1 is the primary
 //   sd-ar2 (.83)
 //   sd-hc1 (.84)    Comware switch: VLANs, a VPN instance, an aggregate, a host
-//   sd-fg1 (.85)    FortiGate: a VLAN interface in VRF 10 and an aggregate
-//   sd-mt1 (.86)    MikroTik router with a bridge that filters by VLAN, a VRF, a bond, and a host
+//   sd-fg1 (.85)    FortiGate: a VLAN interface in VRF 10, an aggregate, an LLDP neighbor, and an IPsec tunnel to sd-cat1
+//   sd-mt1 (.86)    MikroTik router with a bridge that filters by VLAN, a VRF, a bond, a host, and BGP as RouterOS 6 lists it
+
+import { FORTI_IPSEC, IOS_IKEV2, IOS_IPSEC, IOS_ISAKMP } from "./ipsecLab.js";
+
+/** FortiOS's LLDP neighbors, one line for each field. */
+export const FORTI_LLDP = [
+  "lldprx.neighbor.1.id: 1",
+  "lldprx.neighbor.1.port.txt: port3",
+  "lldprx.neighbor.1.chassis.type: 4",
+  "lldprx.neighbor.1.chassis.data: 02:00:5e:00:85:01",
+  "lldprx.neighbor.1.port.id.type: 5",
+  "lldprx.neighbor.1.port.id.data: Ethernet1/7",
+  "lldprx.neighbor.1.port.desc.data: to sd-fg1",
+  "lldprx.neighbor.1.system.name.data: sd-core9.example.com",
+  "lldprx.neighbor.1.system.desc.data: Example Networks Switch",
+  "Version 9.1",
+  "lldprx.neighbor.1.system.caps.enabled.txt: Bridge, Router",
+  "lldprx.neighbor.1.address.1.addr: 198.51.100.85",
+].join("\n");
+
+/** RouterOS 6's BGP peers: one that is up, and one that is turned off. */
+export const ROUTEROS6_BGP = [
+  "Flags: X - disabled, E - established ",
+  " 0 E name=\"isp\" instance=default remote-address=192.0.2.226 remote-as=64996 tcp-md5-key=\"\" nexthop-choice=default multihop=no route-reflect=no hold-time=3m ttl=255 in-filter=\"\" out-filter=\"\" address-families=ip update-source=cust-a default-originate=never remove-private-as=no as-override=no passive=no use-bfd=no remote-id=198.51.100.226 local-address=192.0.2.225 uptime=3w2d prefix-count=12 updates-sent=9 updates-received=31 withdrawn-sent=0 withdrawn-received=2 remote-hold-time=3m used-hold-time=3m used-keepalive-time=1m refresh-capability=yes as4-capability=yes state=established ",
+  "",
+  " 1 X name=\"old\" instance=default remote-address=192.0.2.230 remote-as=64995 state=idle ",
+].join("\n");
 
 type Device = { hostKey: string; refusal: string; outputs: Record<string, string> };
 
@@ -396,6 +422,9 @@ export const SSH_DEPTH_DEVICES: Record<string, Device> = {
       "show ip arp": "Protocol  Address          Age (min)  Hardware Addr   Type   Interface\nInternet  203.0.113.93            4   0200.5e00.8050  ARPA   Vlan10",
       "show ipv6 neighbors": "IPv6 Address                              Age Link-layer Addr State Interface\n2001:DB8:80::51                             0 0200.5e00.8051  REACH Vl10\nFE80::51                                    0 0200.5e00.8051  REACH Vl10",
       "show mac address-table": IOS_MACS,
+      "show crypto ipsec sa": IOS_IPSEC,
+      "show crypto ikev2 sa": IOS_IKEV2,
+      "show crypto isakmp sa": IOS_ISAKMP,
     },
   },
   "203.0.113.81": {
@@ -433,6 +462,8 @@ export const SSH_DEPTH_DEVICES: Record<string, Device> = {
       "get system status": "Version: FortiGate-100F v7.4.3,build2573,240201 (GA.F)\nSerial-Number: LAB0000S085\nHostname: sd-fg1",
       "get system interface physical": "== [onboard]\n    ==[port1]\n        mode: static\n        ip: 203.0.113.85 255.255.255.240\n        ipv6: ::/0\n        status: up\n        speed: 1000Mbps (Duplex: full)\n    ==[port3]\n        mode: static\n        ip: 0.0.0.0 0.0.0.0\n        ipv6: ::/0\n        status: up\n        speed: 10000Mbps (Duplex: full)\n    ==[port4]\n        mode: static\n        ip: 0.0.0.0 0.0.0.0\n        ipv6: ::/0\n        status: down\n        speed: n/a",
       "show system interface": FORTI_SETTINGS,
+      "get vpn ipsec tunnel summary": FORTI_IPSEC,
+      "diagnose lldprx neighbor details": FORTI_LLDP,
     },
   },
   "203.0.113.86": {
@@ -450,6 +481,7 @@ export const SSH_DEPTH_DEVICES: Record<string, Device> = {
       "/interface bridge host print terse": ROUTEROS_HOSTS,
       "/interface bonding print terse": " 0 R name=bond1 mtu=1500 slaves=ether1,ether2 mode=802.3ad",
       "/ip vrf print terse": "Flags: X - DISABLED; * - BUILTIN\n 0   name=CUST-A interfaces=cust-a\n 1 * name=main interfaces=all",
+      "/routing bgp peer print status": ROUTEROS6_BGP,
       "/ip arp print terse": " 0 DC address=203.0.113.95 mac-address=02:00:5E:00:86:50 interface=users published=no status=reachable",
       "/ipv6 neighbor print terse": " 0 address=2001:db8:86::50 interface=users mac-address=02:00:5E:00:86:50 status=reachable",
     },

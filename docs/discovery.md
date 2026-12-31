@@ -64,6 +64,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Access points](#access-points)
   - [Redundancy](#redundancy)
   - [Spanning tree](#spanning-tree)
+  - [IPsec tunnels](#ipsec-tunnels)
   - [Links](#links)
   - [Port-channels](#port-channels)
   - [VRFs](#vrfs)
@@ -98,7 +99,9 @@ NerdPoll only reads. Give it accounts that can only read.
 | [Spanning tree](#spanning-tree) | BRIDGE-MIB |
 | Access points, on a wireless controller: see [Access points](#access-points) | Your controller's MIB, listed there |
 | Gateways that share an address, firewall pairs, and vPC pairs: see [Redundancy](#redundancy) | CISCO-HSRP-MIB (on Cisco), VRRP-MIB, and VRRPV3-MIB. On a firewall, your vendor's MIB, listed there. For vPC pairs, CISCO-VPC-MIB. |
+| IPsec tunnels: see [IPsec tunnels](#ipsec-tunnels) | Your vendor's MIB, listed there |
 | **OSPF and BGP** (optional), for routing neighbors and routed links | OSPF-MIB and BGP4-MIB |
+| OSPF neighbors inside a VRF, on Cisco | CISCO-CONTEXT-MAPPING-MIB, and OSPF-MIB in each VRF's SNMPv3 context: see [OSPF inside a VRF](#ospf-inside-a-vrf) |
 | **EIGRP and IS-IS** (optional), for the same | CISCO-EIGRP-MIB and ISIS-MIB. On Cisco, also CISCO-IETF-ISIS-MIB. |
 | OSPFv3 and IPv6 BGP sessions: see [IPv6 routing peers](#ipv6-routing-peers) | OSPFV3-MIB and your vendor's BGP MIB: CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, or ARISTA-BGP4V2-MIB |
 
@@ -109,7 +112,7 @@ A device need not have every MIB. NerdPoll reads what is there.
 The account needs read-only commands, and nothing else if the platform allows it:
 
 - `show` on most platforms, and `display` on Huawei and H3C.
-- `get` on FortiOS. Use a read-only administrator profile.
+- `get` and `show` on FortiOS. Use a read-only administrator profile. Its LLDP neighbors also need `diagnose lldprx neighbor details`, or `diagnose lldp rx neighbor details` from 7.6.3. An account that may not run `diagnose` gives everything else.
 - `show` on PAN-OS. Use the **Device administrator (read-only)** role.
 - `print` on MikroTik RouterOS. Use a user in the `read` group.
 
@@ -398,26 +401,27 @@ Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. Ner
 | Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor`, `show ospf3 neighbor` | `show bgp summary` (IPv4 and IPv6) |
 | Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display ip vpn-instance verbose` | `display vlan` | `display lldp neighbor` | `display arp` | `display ospf peer` | `display bgp peer` |
 | H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief`, `display interface brief` | `display link-aggregation verbose` | `display ip interface brief` | `display vlan brief`, `display interface brief`, `display port trunk`, `display port hybrid` | `display lldp neighbor-information verbose` | `display arp` | `display ospf peer` | `display bgp peer ipv4` |
-| Fortinet FortiOS | `get system status` | `get system interface physical`, `show system interface` | `show system interface` | `show system interface` | `show system interface` | — | `get system arp` | `get router info ospf neighbor` | `get router info bgp summary` |
-| Palo Alto Networks PAN-OS | `show system info` | `show interface all` | `show interface all` (aggregate groups) | `show interface all` (virtual routers) | — | `show lldp neighbors all` | `show arp all` | — | `show routing protocol bgp summary` |
-| MikroTik RouterOS | `/system resource print`, `/system identity print`, `/system routerboard print` | `/ip address print terse`, `/interface print terse` | `/interface bonding print terse` | `/ip vrf print terse` | `/interface bridge print terse`, `/interface bridge vlan print terse`, `/interface bridge port print terse`, `/interface vlan print terse` | `/ip neighbor print detail` | `/ip arp print terse` | `/routing ospf neighbor print` | `/routing bgp session print` |
+| Fortinet FortiOS | `get system status` | `get system interface physical`, `show system interface` | `show system interface` | `show system interface` | `show system interface` | `diagnose lldprx neighbor details`, `diagnose lldp rx neighbor details` | `get system arp` | `get router info ospf neighbor` | `get router info bgp summary` |
+| Palo Alto Networks PAN-OS | `show system info` | `show interface all` | `show interface all` (aggregate groups) | `show interface all` (virtual routers) | — | `show lldp neighbors all` | `show arp all` | `show routing protocol ospf neighbor` | `show routing protocol bgp summary` |
+| MikroTik RouterOS | `/system resource print`, `/system identity print`, `/system routerboard print` | `/ip address print terse`, `/interface print terse` | `/interface bonding print terse` | `/ip vrf print terse` | `/interface bridge print terse`, `/interface bridge vlan print terse`, `/interface bridge port print terse`, `/interface vlan print terse` | `/ip neighbor print detail` | `/ip arp print terse` | `/routing ospf neighbor print` | `/routing bgp session print`, `/routing bgp peer print status` |
 | Any other platform | `show version` | — | — | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
 
 These commands read the rest:
 
 | Platform | MAC address table | IPv6 neighbors | Others |
 | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show mac address-table` | `show ipv6 neighbors` | On IOS-XE, `show ap summary`: [access points](#access-points) |
+| Cisco IOS and IOS-XE | `show mac address-table` | `show ipv6 neighbors` | On IOS-XE, `show ap summary`: [access points](#access-points). `show crypto ipsec sa`, `show crypto ikev2 sa`, `show crypto isakmp sa`: [IPsec tunnels](#ipsec-tunnels) |
 | Cisco NX-OS | `show mac address-table` | `show ipv6 neighbor vrf all` | — |
 | Arista EOS | `show mac address-table` | `show ipv6 neighbors` | `show mlag detail`, `show mlag interfaces`: [MLAG](#redundancy) |
-| Juniper Junos | `show ethernet-switching table` | `show ipv6 neighbors` | — |
+| Juniper Junos | `show ethernet-switching table` | `show ipv6 neighbors` | `show security ipsec security-associations detail`, `show security ike security-associations detail`: [IPsec tunnels](#ipsec-tunnels) |
+| Fortinet FortiOS | — | — | `get vpn ipsec tunnel summary`: [IPsec tunnels](#ipsec-tunnels) |
+| Palo Alto Networks PAN-OS | — | — | `show vpn ipsec-sa`, `show vpn ike-sa`: [IPsec tunnels](#ipsec-tunnels) |
 | Huawei VRP | `display mac-address` | `display ipv6 neighbors` | — |
 | H3C and HPE Comware | `display mac-address` | `display ipv6 neighbors all` | — |
 | MikroTik RouterOS | `/interface bridge host print terse` | `/ipv6 neighbor print terse` | — |
 
 - **The MAC address, ARP, and IPv6 neighbor tables** are read when the network [collects endpoints](#endpoints), and the last two also when the crawl is on.
-- **A device that answered SNMP** gets only the neighbor commands, and an Arista switch the MLAG commands with them. Its interfaces, port-channel members, VRFs, VLANs, ARP table, and OSPF and BGP neighbors come from SNMP.
-- **A FortiGate** has no neighbor command in its set, so SSH adds nothing to one that answered SNMP.
+- **A device that answered SNMP** gets only the neighbor commands, with the IPsec commands where the table has them, and the MLAG commands on an Arista switch. Its interfaces, port-channel members, VRFs, VLANs, ARP table, and OSPF and BGP neighbors come from SNMP.
 - **The other commands** run only on devices polled over SSH alone.
 - **A shared command**, such as PAN-OS `show interface all`, runs once for all the readings that need it.
 - **Cisco IOS-XR** uses the IOS and IOS-XE set.
@@ -801,7 +805,7 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 | Devices | Found, moved here from another network, removed, gone stale, or seen again after being stale. Status (`up`, `no management access`, `unreachable`), OS version, and serial number. A [different SSH host key](#ssh-host-keys) than the one stored. |
 | Hardware | A module, power supply, fan, or optic added, removed, or replaced by one with another serial number. See [Hardware](#hardware). |
 | Interfaces | Added, removed, up or down (operational status), and their IPv4 and IPv6 addresses. |
-| Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
+| Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, IPsec tunnel, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
 | Routing peers | OSPF, BGP, EIGRP, and IS-IS, in any VRF: up, down, and no longer reported. |
 | Redundancy | A device that became active or standby in a gateway group or a firewall pair, or primary or secondary in an MLAG pair. See [Redundancy](#redundancy). |
 | Spanning tree | Another root, and a port that started or stopped blocking. See [Spanning tree](#spanning-tree). |
@@ -1046,6 +1050,34 @@ Spanning tree blocks links between switches so that no loop forms. NerdPoll read
 
 A switch that runs no spanning tree says nothing about it.
 
+### IPsec tunnels
+
+A router or a firewall knows its own site-to-site tunnels: who is at the far end, whether each is up, and which algorithms it runs with. NerdPoll reads that, and joins the two ends when it polls both. No packet goes to the tunnel, and no key is read.
+
+| Device | Over SNMP | Over SSH |
+| --- | --- | --- |
+| Cisco IOS, IOS-XE, ASA, and FTD | CISCO-IPSEC-FLOW-MONITOR-MIB (`1.3.6.1.4.1.9.9.171`). It lists active tunnels only, and names no algorithm newer than 3DES, SHA-1, and group 2. | IOS and IOS-XE: the IKE version, every algorithm, and tunnels that are down |
+| Fortinet FortiGate | FORTINET-FORTIGATE-MIB `fgVpnTunTable` (`1.3.6.1.4.1.12356.101.12.2.2`): name, addresses, and state. It has no algorithms. | Name, far address, and state |
+| Juniper | JUNIPER-IPSEC-FLOW-MON-MIB (`1.3.6.1.4.1.2636.3.52.1`), with the IKE version and algorithms | The same, with the group |
+| Palo Alto Networks | — | Name, far address, and algorithms |
+
+**For a Cisco router polled over SNMP**, set **SSH neighbors for SNMP devices** to **Always** to see more than the oldest algorithms. A read-only account that is limited to certain commands needs those in [Command sets](#command-sets).
+
+**What a device does not say** is shown as not said. NerdPoll does not guess an algorithm, or call a tunnel weak without one.
+
+**The far end** is the one device, in any network, that has exactly the tunnel's far address. NerdPoll names none when two devices have it. A gateway behind NAT has another address on its own port, so it is not found by that.
+
+**A link** is drawn between two polled devices of the same network whose tunnel is not known to be down, unless a cable or a cloud link already joins them. A far end that is not polled is listed and not drawn.
+
+**Where it goes:**
+
+- The **IPsec tunnels** card on the device page, and its CSV file.
+- **Device tunnels** on the crypto inventory's **VPN (IKE)** tab, with every network's tunnels: see [Tunnels between devices](crypto.md#tunnels-between-devices).
+- The [Map](features.md#map), NerdGram diagrams, and the topology document, as a link of the kind `ipsec`.
+- A tunnel that runs with a weak algorithm is a [finding](crypto.md#finding-rules), `ipsec-weak`.
+
+When a device does not answer for its tunnels, what was read before stays.
+
 ### Links
 
 A device's page lists its **Links**: the lines the [Map](features.md#map) and NerdGram draw for it. They come from the sources below, most trusted first. A pair of devices already joined by a stronger source gets no weaker link.
@@ -1054,6 +1086,7 @@ A device's page lists its **Links**: the lines the [Map](features.md#map) and Ne
 | --- | --- | --- |
 | Cloud | What a cloud provider's API says is attached, such as a subnet to its gateway or a VPN tunnel to the customer gateway. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link: see [Port-channels](#port-channels). | Solid. |
+| IPsec tunnel | A tunnel one device lists to an address that the other has: see [IPsec tunnels](#ipsec-tunnels). | Solid. |
 | Routing | An OSPF neighbor in the Full or 2-Way state, an established BGP peer, an EIGRP neighbor, or an IS-IS neighbor that is up: see [Routing links](#routing-links). | Dashed (inferred). |
 | MAC address | The one switch port that learned the address of a [virtualization host](virtualization.md#links-to-switch-ports), or of a virtual machine on it. | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet, and no one else in it: see [Subnet links](#subnet-links). | Dashed (inferred). |
@@ -1114,10 +1147,10 @@ A VRF (a routing instance, VPN instance, or virtual router) keeps its own routin
 - **Interfaces**: over SNMP, from MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable`. A Cisco device without it is asked for CISCO-VRF-MIB, and then for the older MPLS-VPN-MIB. Over SSH, from each platform's VRF command in [Command sets](#command-sets).
 - **The default table**, which vendors call `default`, `global`, or `master`, is stored as no VRF.
 - **A device without the MIB or the command** shows no VRFs, and its links are drawn as if it had none.
-- **OSPF and IS-IS neighbors** are in the VRF of the interface the device names for them.
+- **OSPF and IS-IS neighbors** are in the VRF of the interface the device names for them. Over SNMP, Cisco's OSPF neighbors in a VRF need [SNMPv3](#ospf-inside-a-vrf). PAN-OS names each OSPF neighbor's virtual router.
 - **EIGRP neighbors** are in the VRF CISCO-EIGRP-MIB names.
 - **BGP peers** are in the VRF their output names. Over SNMP, Cisco's `cbgpPeer3Table` names it, on releases that have that table. NX-OS and EOS read `show ip bgp summary vrf all`. IOS names it in `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`. Junos lists each peer's routing instance under it in `show bgp summary`.
-- **The default table only:** BGP4-MIB and OSPF-MIB read no other, so their peers are in no VRF.
+- **The default table only:** BGP4-MIB reads no other, and neither does OSPF-MIB outside an SNMPv3 context, so their peers are in no VRF.
 
 On the device page, **Interfaces** gets a **VRF** column when any interface is in one, and so does **Routing peers**. In NerdGram, each interface carries its VRF, and a subnet link within one VRF names it in its label.
 
@@ -1133,10 +1166,31 @@ Two interfaces are *compatible* unless both are in VRFs and the names differ. An
 
 Two VRF-lite routers that call the same VRF by different names get no subnet link between those interfaces. Their CDP, LLDP, and routing links are unaffected.
 
+#### OSPF inside a VRF
+
+OSPF-MIB shows one OSPF process. Cisco IOS, IOS-XE, and NX-OS show a VRF's process in an SNMPv3 *context*. NerdPoll asks CISCO-CONTEXT-MAPPING-MIB (`1.3.6.1.4.1.9.9.468`) which context is which VRF, and reads the OSPF neighbors in each.
+
+- **It needs an SNMPv3 credential.** SNMP v2c has no contexts.
+- **It needs a context for each VRF** on the device, mapped to the VRF, and an SNMP group that may read it.
+- **A context the user may not read** is skipped, and the rest is read. After three that do not answer at all, NerdPoll stops asking that device for more until the next scan.
+- **At most 256 contexts** are read on one device.
+
+On IOS and IOS-XE, for a VRF `GUEST` and an SNMPv3 group `NERDPOLL`:
+
+```text
+snmp-server context guest-ctx
+vrf definition GUEST
+ context guest-ctx
+snmp-server group NERDPOLL v3 priv context guest-ctx read <your view>
+```
+
+Without this, the neighbors are read over SSH, from a device polled over SSH alone.
+
 #### VRFs not yet read
 
 - IOS BGP sessions inside a VRF over SNMP, on a release without `cbgpPeer3Table`. Over SSH they are read.
-- Per-VRF OSPF over SNMP, and per-VRF BGP on other vendors' devices, which need SNMPv3 contexts.
+- OSPF inside a VRF over SNMP v2c, or on a device that maps no context to the VRF.
+- BGP inside a VRF on other vendors' devices over SNMP.
 - Comware VRFs over SSH, on a release whose `display ip interface brief` has no **VPN instance** column.
 
 ### VLANs
@@ -1244,9 +1298,9 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 | --- | --- | --- |
 | Huawei VRP | V200R0xx (VRP 5.x and 8.x `display` output) | OSPF and BGP. See [Huawei VRP](#huawei-vrp). |
 | H3C and HPE Comware | Comware 7 | Identity, interfaces, VLANs, VPN instances, port-channels, OSPF, and BGP. See [H3C and HPE Comware](#h3c-and-hpe-comware). |
-| Fortinet FortiOS | 7.0 to 7.4 | Identity, interfaces, VLANs, VRFs, port-channels, OSPF, and BGP. No LLDP and no endpoints. See [Fortinet FortiOS](#fortinet-fortios). |
-| Palo Alto Networks PAN-OS | 10.x and 11.x, legacy routing engine | Identity, interfaces, virtual routers, LLDP, and BGP. No OSPF. See [Palo Alto Networks PAN-OS](#palo-alto-networks-pan-os). |
-| MikroTik RouterOS | 7 | Identity, interfaces, VLANs, VRFs, port-channels, neighbors, OSPF, and BGP. See [MikroTik RouterOS](#mikrotik-routeros). |
+| Fortinet FortiOS | 7.0 to 7.4 | Identity, interfaces, VLANs, VRFs, port-channels, LLDP, OSPF, BGP, and IPsec tunnels. No endpoints. See [Fortinet FortiOS](#fortinet-fortios). |
+| Palo Alto Networks PAN-OS | 10.x and 11.x, legacy routing engine | Identity, interfaces, virtual routers, LLDP, OSPF, BGP, and IPsec tunnels. See [Palo Alto Networks PAN-OS](#palo-alto-networks-pan-os). |
+| MikroTik RouterOS | 7, and the BGP peers of 6 | Identity, interfaces, VLANs, VRFs, port-channels, neighbors, OSPF, and BGP. See [MikroTik RouterOS](#mikrotik-routeros). |
 
 #### Huawei VRP
 
@@ -1266,7 +1320,8 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 - **Interfaces:** `get system interface physical` lists physical ports only, with their IPv4 and IPv6 addresses, link status, and speed. VLAN interfaces, aggregates, loopbacks, and tunnels come from `show system interface`, with their addresses, VLAN IDs, VRFs, and members. A VRF on a FortiGate is a number.
 - **Settings:** `show system interface` prints an interface's whole configuration, and with PPPoE that includes an encrypted password. NerdPoll takes only the settings named here. It stores nothing else and logs none of it.
 - **Routing:** OSPF and BGP come from `get router info ospf neighbor` and `get router info bgp summary`.
-- **Neighbors:** NerdPoll reads no LLDP neighbors from a FortiGate.
+- **Neighbors:** LLDP comes from `diagnose lldprx neighbor details`, which FortiOS 7.6.3 renamed to `diagnose lldp rx neighbor details`. NerdPoll sends both, and each release refuses the other one. They are the only two `diagnose` commands NerdPoll sends. A FortiGate lists neighbors only on interfaces that receive LLDP.
+- **IPsec tunnels:** `get vpn ipsec tunnel summary`.
 - **VDOMs:** a FortiGate with several VDOMs answers router commands only inside a VDOM, which a single command cannot enter. Its routing peers may be missing.
 
 #### Palo Alto Networks PAN-OS
@@ -1276,7 +1331,9 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 - **Virtual routers:** the same command gives each interface's virtual router, stored as its VRF. `default` is the default table.
 - **Neighbors:** `show lldp neighbors all`.
 - **BGP:** `show routing protocol bgp summary` gives each virtual router's BGP peers and its router ID. The virtual router is the peer's VRF.
-- **Not read:** OSPF, and the BGP peers of a firewall on the Advanced Routing Engine, which answers other commands.
+- **OSPF:** `show routing protocol ospf neighbor` gives each neighbor with its router ID, state, and virtual router.
+- **IPsec tunnels:** `show vpn ipsec-sa` and `show vpn ike-sa`.
+- **Not read:** the OSPF and BGP peers of a firewall on the Advanced Routing Engine, which answers other commands.
 - **SSH exec channels:** NerdPoll sends each command on its own channel. If a PAN-OS release does not answer commands there, the version probe finds nothing. The device is then skipped with the log line in [SSH discovery](#ssh-discovery).
 
 #### MikroTik RouterOS
@@ -1286,7 +1343,7 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 - **VRFs and bonds:** `/ip vrf print terse` and `/interface bonding print terse`. RouterOS 6 has no `/ip vrf`, so it shows no VRFs.
 - **Neighbors:** `/ip neighbor print detail` lists neighbors found by MNDP, CDP, and LLDP in one table. The local interface is the port, not the bridge it belongs to.
 - **Neighbor protocol:** a neighbor that only CDP found is stored as CDP, any other as LLDP, because NerdPoll's model has no MNDP kind.
-- **Routing:** `/routing ospf neighbor print` and `/routing bgp session print`. A BGP session appears once the peer has answered, and the `E` flag marks it established. RouterOS 6 has no `/routing bgp session`, so its BGP peers are not read.
+- **Routing:** `/routing ospf neighbor print` and `/routing bgp session print`. A BGP session appears once the peer has answered, and the `E` flag marks it established. RouterOS 6 has no `/routing bgp session`: its peers come from `/routing bgp peer print status`, with those that are down.
 
 ## Vendor and platform
 

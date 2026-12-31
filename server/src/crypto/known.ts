@@ -1,6 +1,7 @@
 import { CLOUD_SQL } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { deviceFieldSql } from "../devices/filter.js";
+import { deviceTunnels, suiteText, tunnelName, tunnelsOf } from "../devices/ipsec.js";
 
 /**
  * The crypto NerdPoll already knows from discovery (#89), shown beside what
@@ -14,7 +15,8 @@ import { deviceFieldSql } from "../devices/filter.js";
  *  - sshHostKey: the host key discovery pinned when it signed in over SSH,
  *    and whether a crypto scan of the address saw the same key.
  *  - ipsec: the IKE version a cloud provider reports for a VPN tunnel
- *    (GCP Cloud VPN today).
+ *    (GCP Cloud VPN today), and what a router's or firewall's own tunnels run
+ *    with (#334).
  */
 export type KnownCryptoKind = "snmp" | "sshHostKey" | "ipsec";
 export type KnownTone = "ok" | "warn" | "bad" | "";
@@ -194,6 +196,22 @@ export function knownCrypto(db: Database, filter: KnownFilter): KnownCrypto[] {
         detail: `IKEv${version}, as the cloud provider reports it`,
         tone: version === "1" ? "warn" : "ok",
         advice: version === "1" ? "IKEv1 is past its time. Move the tunnel to IKEv2." : "",
+      });
+    }
+    // Tunnels between the devices themselves, each once: over both of its ends.
+    const between = filter.deviceId ? tunnelsOf(db, filter.deviceId) : deviceTunnels(db, { networkId: filter.networkId, site: filter.site });
+    for (const tunnel of between) {
+      const suite = suiteText(tunnel);
+      const weak = tunnel.weak.length > 0 && tunnel.state !== "down";
+      items.push({
+        kind: "ipsec",
+        device: { id: tunnel.a.deviceId, name: tunnel.a.deviceName },
+        networkId: tunnel.a.networkId ?? 0,
+        networkName: tunnel.a.networkName,
+        subject: `IPsec tunnel ${tunnelName(tunnel.a, tunnel.remoteAddress)} to ${tunnel.b?.deviceName ?? tunnel.remoteAddress}`,
+        detail: `${suite || "Algorithms not known"}${tunnel.state === "unknown" ? "" : `, ${tunnel.state}`}, as the device reports it`,
+        tone: weak ? "warn" : suite && tunnel.state !== "down" ? "ok" : "",
+        advice: weak ? `Weak in use: ${tunnel.weak.join(", ")}. Move both ends to IKEv2 with AES, SHA-2, and group 14 or larger.` : "",
       });
     }
   }

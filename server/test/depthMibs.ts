@@ -203,3 +203,24 @@ export function setVpc(agent: FakeAgent, vpc: { domain: number; role: number; pe
   (vpc.shared ?? []).forEach((ifIndex, i) => agent.values.set(`${base}.4.2.1.3.${vpc.domain}.${20 + i}`, ifIndex));
   return agent;
 }
+
+/**
+ * OSPF inside VRFs as IOS and NX-OS show it (#335): CISCO-CONTEXT-MAPPING-MIB names each SNMPv3 context's VRF, and
+ * OSPF-MIB in that context has its neighbors. A context with no `neighbors` is one the user may not read.
+ */
+export function setContextOspf(agent: FakeAgent, contexts: { context: string; vrf: string; routerId?: string; neighbors?: { address: string; routerId: string; state?: number }[] }[]): FakeAgent {
+  const bytes = (address: string) => Buffer.from(address.split(".").map(Number));
+  agent.contextViews ??= new Map();
+  for (const item of contexts) {
+    agent.values.set(`1.3.6.1.4.1.9.9.468.1.1.1.2.${[item.context.length, ...Buffer.from(item.context)].join(".")}`, Buffer.from(item.vrf));
+    if (!item.neighbors) continue;
+    const view = new Map<string, Buffer | number>([["1.3.6.1.2.1.14.1.1.0", bytes(item.routerId ?? "192.0.2.1")]]);
+    for (const neighbor of item.neighbors) {
+      view.set(`1.3.6.1.2.1.14.10.1.1.${neighbor.address}.0`, bytes(neighbor.address));
+      view.set(`1.3.6.1.2.1.14.10.1.3.${neighbor.address}.0`, bytes(neighbor.routerId));
+      view.set(`1.3.6.1.2.1.14.10.1.6.${neighbor.address}.0`, neighbor.state ?? 8);
+    }
+    agent.contextViews.set(item.context, view);
+  }
+  return agent;
+}

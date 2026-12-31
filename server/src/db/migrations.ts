@@ -2374,4 +2374,38 @@ ALTER TABLE scan_runs ADD COLUMN only_devices TEXT NOT NULL DEFAULT '';
 ALTER TABLE credentials ADD COLUMN azure_cloud TEXT NOT NULL DEFAULT 'public' CHECK (azure_cloud IN ('public', 'usgovernment', 'china'));
 `,
   },
+  {
+    id: 75,
+    // QUIC in crypto scans (#332): the versions a UDP port speaks, as a JSON list, and how many such ports a scan found.
+    name: "quic endpoints",
+    sql: `
+ALTER TABLE crypto_endpoints ADD COLUMN quic_versions TEXT NOT NULL DEFAULT '';
+ALTER TABLE crypto_scans ADD COLUMN quic_endpoints INTEGER NOT NULL DEFAULT 0;
+`,
+  },
+  {
+    id: 76,
+    // The IPsec tunnels routers and firewalls list (#334): both ends' addresses and the algorithms in use, never a key or an SPI. up is NULL when
+    // the device does not say.
+    name: "ipsec tunnels",
+    sql: `
+CREATE TABLE ipsec_tunnels (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh')),
+  name TEXT NOT NULL DEFAULT '',
+  interface TEXT NOT NULL DEFAULT '',
+  local_address TEXT NOT NULL DEFAULT '',
+  remote_address TEXT NOT NULL,
+  ike_version INTEGER NOT NULL DEFAULT 0 CHECK (ike_version IN (0, 1, 2)),
+  ike_encryption TEXT NOT NULL DEFAULT '',
+  ike_integrity TEXT NOT NULL DEFAULT '',
+  ike_group INTEGER,
+  esp_encryption TEXT NOT NULL DEFAULT '',
+  esp_integrity TEXT NOT NULL DEFAULT '',
+  up INTEGER CHECK (up IN (0, 1))
+);
+CREATE INDEX ipsec_tunnels_device ON ipsec_tunnels (device_id);
+`,
+  },
 ];

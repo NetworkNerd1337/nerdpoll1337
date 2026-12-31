@@ -193,6 +193,27 @@ export const PANOS_LLDP = [
 ].join("\n");
 
 
+/** The legend's own "=" and ":" are no neighbor. */
+export const PANOS_OSPF = [
+  "",
+  "Options: 0x80:reserved, O:Opaq-LSA capability, DC:demand circuits, EA:Ext-Attr LSA capability,",
+  "         N/P:NSSA option, MC:multicase, E:AS external LSA capability, T:TOS capability",
+  "  ==========",
+  "  virtual router:                default",
+  "  neighbor address:              198.51.100.169",
+  "  local address binding:         0.0.0.0",
+  "  type:                          dynamic",
+  "  status:                        full",
+  "  neighbor router ID:            198.51.100.161",
+  "  area id:                       0.0.0.0",
+  "  neighbor priority:             128",
+  "  lifetime remain:               33",
+  "  messages pending:              0",
+  "  LSA request pending:           0",
+  "  options:                       0x02: E",
+  "  hello suppressed:              no",
+].join("\n");
+
 export const PANOS_BGP = [
   "  ==========",
   "  router id:                     198.51.100.188",
@@ -313,6 +334,7 @@ export const PLATFORM_DEVICES: Record<string, { hostKey: string; refusal: string
       "show interface all": PANOS_INTERFACES,
       "show lldp neighbors all": PANOS_LLDP,
       "show routing protocol bgp summary": PANOS_BGP,
+      "show routing protocol ospf neighbor": PANOS_OSPF,
     },
   },
   "198.51.100.161": {

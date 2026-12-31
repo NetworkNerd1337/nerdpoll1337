@@ -13,6 +13,14 @@ export const ALL_VERSIONS = [...TLS_VERSIONS, "SSLv3"] as const;
 /** DTLS, TLS over UDP (#93): 1.3 (RFC 9147), 1.2 (RFC 6347), and 1.0, deprecated with TLS 1.1 (RFC 8996). */
 export const DTLS_VERSIONS = ["DTLSv1.3", "DTLSv1.2", "DTLSv1"] as const;
 
+/** QUIC (#332) always carries TLS 1.3. */
+export const QUIC_TLS_VERSIONS = ["TLSv1.3"] as const;
+
+/** QUICv1 → QUIC 1. */
+export function quicLabel(version: string): string {
+  return version.replace(/^QUICv/, "QUIC ");
+}
+
 /** TLSv1 → TLS 1.0, TLSv1.3 → TLS 1.3, SSLv3 → SSL 3.0, DTLSv1 → DTLS 1.0, DTLSv1.2 → DTLS 1.2. */
 export function versionLabel(version: string): string {
   if (version === "SSLv3") return "SSL 3.0";
@@ -137,7 +145,7 @@ export function sanText(san: string): string {
   return san.replace(/^(DNS|IP):/, "");
 }
 
-/** An address and port as a URL writes it: [2001:db8::1]:443, and 192.0.2.254:500/udp for IKE and DTLS (#93). */
+/** An address and port as a URL writes it: [2001:db8::1]:443, and 192.0.2.254:500/udp for IKE, DTLS (#93), and QUIC (#332). */
 export function place(address: string, port: number, transport: Transport = "tcp"): string {
   return `${address.includes(":") ? `[${address}]` : address}:${port}${transport === "udp" ? "/udp" : ""}`;
 }

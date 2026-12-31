@@ -1,7 +1,7 @@
-// IKE and DTLS over UDP (#93). VPN edge is four of the lab's addresses
+// IKE, DTLS, and QUIC over UDP (#93, #332). VPN edge is four of the lab's addresses
 // (server/test/cryptoLab.ts), each with UDP responders on 127.0.0.1 behind the
 // crypto probe's seam: fw1 (192.0.2.254), a modern gateway with IKEv2 on 500
-// and 4500 that takes ML-KEM-768, and DTLS 1.3 and 1.2 on 4433; dist1
+// and 4500 that takes ML-KEM-768, DTLS 1.3 and 1.2 on 4433, and HTTP/3 over QUIC on 443; dist1
 // (192.0.2.11), a gateway that takes 3DES, SHA-1, and MODP-1024 in IKEv2 and
 // still answers IKEv1; access1 (192.0.2.21), an old gateway that answers IKEv1
 // only, with DES, MD5, and MODP-768; and access2 (192.0.2.22), a Remote Desktop
@@ -37,12 +37,12 @@ function networkRow(page: Page) {
   return page.locator("main tbody tr", { has: page.locator("strong", { hasText: /^VPN edge$/ }) });
 }
 
-test("K46 the network form's UDP option adds IKE and DTLS to its crypto scans, counts their datagrams, and says gateways log them", async ({ page }) => {
+test("K46 the network form's UDP option adds IKE, DTLS, and QUIC to its crypto scans, counts their datagrams, and says gateways log them", async ({ page }) => {
   await page.goto("/networks?size=100");
   await networkRow(page).getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit VPN edge" });
   const crypto = dialog.locator("fieldset", { has: page.locator("legend", { hasText: "Crypto inventory" }) });
-  const udp = crypto.getByRole("checkbox", { name: /^Also probe UDP \(IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684\)/ });
+  const udp = crypto.getByRole("checkbox", { name: /^Also probe UDP \(IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853\)/ });
   await expect(udp).not.toBeChecked();
   await expect(crypto).toContainText("gateways log each probe as a failed negotiation: tell the people who run them first.");
   const numbers = crypto.getByLabel("Crypto scan estimate").locator(".crypto-plan-numbers");
@@ -51,25 +51,25 @@ test("K46 the network form's UDP option adds IKE and DTLS to its crypto scans, c
 
   await udp.check();
   await expect(crypto.locator(".udp-option")).toHaveClass(/selected/);
-  // 4 addresses × 105 datagrams, at most: the five UDP ports.
-  await expect(numbers.locator(".udp-count")).toHaveText("420UDP datagrams at most, 5 ports each");
-  // 244 connections and 420 datagrams at 500 a second.
+  // 4 addresses × 155 datagrams, at most: the seven UDP ports.
+  await expect(numbers.locator(".udp-count")).toHaveText("620UDP datagrams at most, 7 ports each");
+  // 244 connections and 620 datagrams at 500 a second.
   await expect(numbers).toContainText("about 2 sat 500 a second");
   await dialog.getByRole("button", { name: "Save network" }).click();
   await expect(page.locator(".banner-ok")).toHaveText("Saved VPN edge.");
   expect((await api(page.request).get(`/networks/${networkId}`)).body.network.cryptoUdp).toBe(true);
-  await expect(networkRow(page).locator(".crypto-udp-pill")).toHaveText("+ UDP: IKE, DTLS");
+  await expect(networkRow(page).locator(".crypto-udp-pill")).toHaveText("+ UDP: IKE, DTLS, QUIC");
 
   await networkRow(page).getByRole("button", { name: "Crypto scan" }).click();
   const scan = page.getByRole("dialog", { name: "Crypto scan of VPN edge" });
   await scan.getByRole("radio", { name: /Every target address/ }).check();
-  await expect(scan.locator(".crypto-plan-numbers .udp-count")).toHaveText("420UDP datagrams at most, 5 ports each");
-  await expect(scan).toContainText("UDP is on: IKE_SA_INIT to 500 and 4500, which VPN gateways log as failed negotiations, and DTLS ClientHellos to 4433, 3391, and 5684.");
-  await expect(scan).toContainText("and over UDP the first message of IKE (never IKE_AUTH) and DTLS ClientHellos,");
+  await expect(scan.locator(".crypto-plan-numbers .udp-count")).toHaveText("620UDP datagrams at most, 7 ports each");
+  await expect(scan).toContainText("UDP is on: IKE_SA_INIT to 500 and 4500, which VPN gateways log as failed negotiations, DTLS ClientHellos to 4433, 3391, and 5684, and QUIC openings to 443 and 853.");
+  await expect(scan).toContainText("and over UDP the first message of IKE (never IKE_AUTH), DTLS ClientHellos, and QUIC openings up to the server's certificate,");
   await scan.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen proposal, and every transform it takes, and DTLS beside TLS", async ({ page }) => {
+test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen proposal, and every transform it takes, and DTLS and QUIC beside TLS", async ({ page }) => {
   await page.goto("/networks?size=100");
   await networkRow(page).getByRole("button", { name: "Crypto scan" }).click();
   const start = page.getByRole("dialog", { name: "Crypto scan of VPN edge" });
@@ -79,14 +79,14 @@ test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen p
   const scanId = Number(new URL(page.url()).searchParams.get("scan"));
   const log = page.getByRole("dialog", { name: `Crypto scan ${scanId} · VPN edge` });
   await expect(log.locator(".crypto-scan-facts > .pill")).toHaveText("completed", { timeout: 60_000 });
-  await expect(log.locator(".crypto-scan-facts")).toContainText("4 IKE · 2 DTLS");
-  await expect(log).toContainText("Every target address · Default ports, 61 each, and 5 UDP ports");
+  await expect(log.locator(".crypto-scan-facts")).toContainText("4 IKE · 2 DTLS · 1 QUIC");
+  await expect(log).toContainText("Every target address · Default ports, 61 each, and 7 UDP ports");
   const lines = log.getByLabel("Crypto scan log");
   await expect(lines).toContainText("192.0.2.254:500 UDP IKE (IPsec VPN): IKEv2; chose AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), ML-KEM-768 (36).");
   await expect(lines).toContainText("192.0.2.21:500 UDP IKE (IPsec VPN): IKEv1.");
-  await expect(lines).toContainText("over UDP, 4 IKE endpoints, 2 DTLS endpoints");
+  await expect(lines).toContainText("over UDP, 4 IKE endpoints, 2 DTLS endpoints, 1 QUIC endpoint");
   await log.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator("main tbody tr", { hasText: `Crypto scan ${scanId}` })).toContainText("4 IKE · 2 DTLS");
+  await expect(page.locator("main tbody tr", { hasText: `Crypto scan ${scanId}` })).toContainText("4 IKE · 2 DTLS · 1 QUIC");
 
   // The VPN (IKE) tab: four IKE endpoints, the modern gateway's proposal post-quantum.
   await page.goto(`/crypto?tab=ike&networkId=${networkId}`);
@@ -147,17 +147,31 @@ test("K47 a crypto scan with UDP lists each VPN gateway's IKE versions, chosen p
   await expect(dtls).toContainText("Self-signed");
   await expect(dtls.locator(".crypto-chain-item")).toHaveCount(1);
   await dtls.getByRole("button", { name: "Close" }).click();
+
+  // HTTP/3 on fw1: TLS 1.3 in QUIC, with ML-KEM, apart from TCP 443.
+  await page.getByLabel("Protocol").selectOption({ label: "QUIC (UDP)" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("192.0.2.254:443/udp");
+  await expect(rows.locator(".pill-udp")).toHaveText("UDP · QUIC");
+  await expect(rows.locator(".crypto-version")).toHaveText(["TLS 1.3"]);
+  await rows.getByRole("button", { name: "Details of 192.0.2.254:443/udp" }).click();
+  const quic = page.getByRole("dialog", { name: "192.0.2.254:443/udp · HTTP/3 and SMB over QUIC" });
+  await expect(quic).toContainText("QUIC versionsQUIC 1, QUIC 2");
+  await expect(quic).toContainText("X25519MLKEM768");
+  await expect(quic).toContainText("fw1.example.com");
+  await quic.getByRole("button", { name: "Close" }).click();
 });
 
-test("K48 the findings name IKEv1, DES, 3DES, MD5, SHA-1, and weak groups on VPN gateways, and DTLS 1.0; the Overview counts IKE and DTLS", async ({ page }) => {
+test("K48 the findings name IKEv1, DES, 3DES, MD5, SHA-1, and weak groups on VPN gateways, and DTLS 1.0; the Overview counts IKE, DTLS, and QUIC", async ({ page }) => {
   // 50 findings a page: the test reads them all on one page.
   await page.goto(`/crypto?networkId=${networkId}&size=50`);
-  const udp = page.getByRole("group", { name: /VPN and DTLS/ });
-  await expect(udp.locator(".crypto-stat")).toHaveCount(4);
+  const udp = page.getByRole("group", { name: /VPN, DTLS, and QUIC/ });
+  await expect(udp.locator(".crypto-stat")).toHaveCount(5);
   await expect(udp).toContainText("4IKE endpoints");
   await expect(udp).toContainText("2Post-quantum IKE");
   await expect(udp).toContainText("2Still take IKEv1");
   await expect(udp).toContainText("2DTLS endpoints");
+  await expect(udp).toContainText("1QUIC endpoints");
 
   // The Findings tab: the old gateway's DES is critical.
   const findings = page.locator("main tbody tr");

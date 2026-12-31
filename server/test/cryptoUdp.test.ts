@@ -56,7 +56,7 @@ describe("UDP ports", () => {
     const start = doc.indexOf("### UDP ports");
     expect(start).toBeGreaterThan(0);
     const section = doc.slice(start, doc.indexOf("\n## ", start));
-    const documented = [...section.matchAll(/^\| (\d+) \| ([^|]+) \| (IKE|DTLS) \| (\d+) \|/gm)].map((match) => ({
+    const documented = [...section.matchAll(/^\| (\d+) \| ([^|]+) \| (IKE|DTLS|QUIC) \| (\d+) \|/gm)].map((match) => ({
       port: Number(match[1]),
       service: match[2]!.trim(),
       protocol: match[3]!.toLowerCase(),
@@ -70,20 +70,20 @@ describe("crypto scans over UDP", () => {
   it("is off until a network asks for it; the setting is kept, refused for a cloud network, and the estimate counts datagrams", async () => {
     const { admin, networkId, body, scan, endpoints } = await vpnNetwork(false);
     const off = await scan();
-    expect(off.scan).toMatchObject({ status: "completed", udpPorts: 0, datagrams: 0, ikeEndpoints: 0, dtlsEndpoints: 0 });
+    expect(off.scan).toMatchObject({ status: "completed", udpPorts: 0, datagrams: 0, ikeEndpoints: 0, dtlsEndpoints: 0, quicEndpoints: 0 });
     expect(off.log).not.toContain("UDP");
     expect(await endpoints()).toEqual([]);
 
     const plan = async (query = "") => (await admin.get(`/api/networks/${networkId}/crypto-plan?scope=all${query}`)).body as Record<string, unknown>;
     expect(await plan()).toMatchObject({ addresses: 5, udpPorts: 0, datagrams: 0 });
-    expect(await plan("&udp=true")).toMatchObject({ addresses: 5, udpPorts: 5, datagrams: 5 * UDP_DATAGRAMS_PER_ADDRESS, seconds: Math.ceil((5 * 61 + 5 * UDP_DATAGRAMS_PER_ADDRESS) / 500) });
+    expect(await plan("&udp=true")).toMatchObject({ addresses: 5, udpPorts: 7, datagrams: 5 * UDP_DATAGRAMS_PER_ADDRESS, seconds: Math.ceil((5 * 61 + 5 * UDP_DATAGRAMS_PER_ADDRESS) / 500) });
 
     const saved = await admin.put(`/api/networks/${networkId}`).send({ ...body, cryptoUdp: true });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body.network.cryptoUdp).toBe(true);
     // A body without the field keeps it.
     expect((await admin.put(`/api/networks/${networkId}`).send({ ...body, description: "VPN gateways" })).body.network.cryptoUdp).toBe(true);
-    expect(await plan()).toMatchObject({ udpPorts: 5, datagrams: 5 * UDP_DATAGRAMS_PER_ADDRESS });
+    expect(await plan()).toMatchObject({ udpPorts: 7, datagrams: 5 * UDP_DATAGRAMS_PER_ADDRESS });
     expect(await plan("&udp=false")).toMatchObject({ udpPorts: 0, datagrams: 0 });
 
     const estimate = await admin.post("/api/networks/crypto-estimate").send({ targets: "192.0.2.0/30", portTier: "default", udp: true });
@@ -91,7 +91,7 @@ describe("crypto scans over UDP", () => {
       addresses: 2,
       ports: 61,
       connections: 122,
-      udpPorts: 5,
+      udpPorts: 7,
       datagrams: 2 * UDP_DATAGRAMS_PER_ADDRESS,
       perSecond: 500,
       seconds: Math.ceil((122 + 2 * UDP_DATAGRAMS_PER_ADDRESS) / 500),
@@ -103,20 +103,22 @@ describe("crypto scans over UDP", () => {
     expect(cloud.body.error).toMatch(/^cryptoUdp: /);
   });
 
-  it("reads IKE and DTLS: what each gateway chose and takes, IKEv1, DTLS versions, suites, and certificates; silence is not closed", async () => {
+  it("reads IKE, DTLS, and QUIC: what each gateway chose and takes, IKEv1, DTLS versions, suites, and certificates; silence is not closed", async () => {
     const { scan, endpoints } = await vpnNetwork();
     const { scan: row, log } = await scan();
-    expect(row).toMatchObject({ status: "completed", udpPorts: 5, ikeEndpoints: 4, dtlsEndpoints: 2 });
+    expect(row).toMatchObject({ status: "completed", udpPorts: 7, ikeEndpoints: 4, dtlsEndpoints: 2, quicEndpoints: 1 });
     // Every datagram took the pacer; no address took more than the estimate allows for it.
     expect(row.datagrams as number).toBeGreaterThan(50);
     expect(row.datagrams as number).toBeLessThanOrEqual(5 * UDP_DATAGRAMS_PER_ADDRESS);
-    expect(log).toContain("and 5 UDP ports (IKE and DTLS)");
-    expect(log).toContain("over UDP, IKE_SA_INIT and IKEv1 Main Mode first messages (with the Vendor ID NerdPoll_crypto) and DTLS ClientHellos, never a key exchange or a login");
+    expect(log).toContain("and 7 UDP ports (IKE, DTLS, and QUIC)");
+    expect(log).toContain("over UDP, IKE_SA_INIT and IKEv1 Main Mode first messages (with the Vendor ID NerdPoll_crypto), DTLS ClientHellos, and QUIC openings up to the server's certificate, never a finished handshake or a login");
     expect(log).toContain("192.0.2.254:500 UDP IKE (IPsec VPN): IKEv2; chose AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), ML-KEM-768 (36).");
     expect(log).toContain("192.0.2.21:500 UDP IKE (IPsec VPN): IKEv1.");
     expect(log).toContain("192.0.2.30:500 UDP IKE (IPsec VPN): No answer: open or filtered, UDP cannot tell.");
     expect(log).toMatch(/192\.0\.2\.254:4433 UDP DTLS VPN \(F5 and others\): DTLS\. DTLS 1\.3, DTLS 1\.2; 6 suites; groups X25519; certificate fw1\.example\.com, EC P-384, expires \d{4}-\d\d-\d\d, verifies\./);
-    expect(log).toContain("over UDP, 4 IKE endpoints, 2 DTLS endpoints, 19 silent ports (open or filtered: UDP cannot tell)");
+    expect(log).toContain("over UDP, 4 IKE endpoints, 2 DTLS endpoints, 1 QUIC endpoint, 28 silent ports (open or filtered: UDP cannot tell)");
+
+    expect(log).toMatch(/192\.0\.2\.254:443 UDP HTTP\/3 and SMB over QUIC: QUIC\. QUIC 1, QUIC 2, TLS 1\.3; 3 suites; groups X25519MLKEM768, X25519, P-256; certificate fw1\.example\.com, EC P-384, expires \d{4}-\d\d-\d\d, verifies\./);
 
     const found = await endpoints();
     const at = (address: string, port: number) => found.find((endpoint) => endpoint.address === address && endpoint.port === port)!;
@@ -125,6 +127,7 @@ describe("crypto scans over UDP", () => {
       "192.0.2.11:500",
       "192.0.2.21:500",
       "192.0.2.22:3391",
+      "192.0.2.254:443",
       "192.0.2.254:4433",
       "192.0.2.254:4500",
       "192.0.2.254:500",
@@ -170,6 +173,17 @@ describe("crypto scans over UDP", () => {
       nameMatches: false,
       certificate: { commonName: "fw1.example.com", keyType: "EC", keyCurve: "P-384" },
     });
+    expect(at("192.0.2.254", 443)).toMatchObject({
+      tls: true,
+      ike: null,
+      quic: ["QUICv1", "QUICv2"],
+      tlsVersions: ["TLSv1.3"],
+      alpn: ["h3"],
+      negotiated: { version: "TLSv1.3", suite: "TLS_AES_256_GCM_SHA384", group: "X25519MLKEM768" },
+      trusted: true,
+      certificate: { commonName: "fw1.example.com" },
+    });
+    expect(at("192.0.2.254", 4433).quic).toBeNull();
     expect(at("192.0.2.22", 3391)).toMatchObject({
       tls: true,
       tlsVersions: ["DTLSv1.2", "DTLSv1"],
@@ -179,6 +193,9 @@ describe("crypto scans over UDP", () => {
       certificate: { commonName: "access2.example.com", selfSigned: true },
     });
 
+    // QUIC alone, and DTLS without it.
+    expect((await endpoints("&quic=true")).map((endpoint) => endpoint.port)).toEqual([443]);
+    expect((await endpoints("&tls=true&quic=false")).map((endpoint) => endpoint.port).sort()).toEqual([3391, 4433]);
     // The filters: IKE alone, DTLS 1.0, and TCP still apart from UDP.
     expect((await endpoints("&ike=true")).map((endpoint) => `${endpoint.address}:${endpoint.port}`).sort()).toEqual(["192.0.2.11:500", "192.0.2.21:500", "192.0.2.254:4500", "192.0.2.254:500"]);
     expect((await endpoints("&tlsVersion=DTLSv1")).map((endpoint) => endpoint.port)).toEqual([3391]);
@@ -236,7 +253,7 @@ describe("what UDP adds to findings, the summary, the CBOM, and the CSV", () => 
       "medium ike-weak-integrity 192.0.2.21:500 UDP IKE (IPsec VPN): IKEv1 SHA1, IKEv1 MD5",
       "medium tls-untrusted 192.0.2.22:3391 UDP Remote Desktop Gateway (DTLS): Self-signed certificate",
     ]);
-    // The modern gateway, on 500, 4500, and 4433, has none.
+    // The modern gateway, on 500, 4500, 4433, and 443, has none.
     expect(findings.items.filter((item) => item.label.startsWith("192.0.2.254:") && / UDP /.test(item.label))).toEqual([]);
     expect((await admin.get(`/api/crypto/findings?networkId=${networkId}&rule=ike-des`)).body.total).toBe(1);
     // The IKE tab's filters: the gateways that still answer IKEv1, and those that take ML-KEM.
@@ -249,13 +266,13 @@ describe("what UDP adds to findings, the summary, the CBOM, and the CSV", () => 
     expect((await admin.get(`/api/crypto/endpoints?ikeVersion=IKEv3`)).status).toBe(400);
 
     const summary = (await admin.get(`/api/crypto/summary?networkId=${networkId}`)).body.summary as Record<string, unknown> & { readiness: { keyExchange: { endpoints: number; postQuantum: number } } };
-    expect(summary).toEqual(expect.objectContaining({ ikeEndpoints: 4, ikePostQuantum: 2, ikeV1: 2, dtlsEndpoints: 2 }));
+    expect(summary).toEqual(expect.objectContaining({ ikeEndpoints: 4, ikePostQuantum: 2, ikeV1: 2, dtlsEndpoints: 2, quicEndpoints: 1 }));
     // Key exchange counts the IKE endpoints that chose a proposal (.254 on 500 and 4500, .11; not .21,
-    // which answered only IKEv1) and the DTLS ones that completed a handshake: 5 of the 18, 2 of them
-    // post-quantum (.254's IKE, with ML-KEM-768).
-    expect(summary.readiness.keyExchange).toEqual({ endpoints: 18, postQuantum: 10 });
+    // which answered only IKEv1) and the DTLS and QUIC ones that completed a handshake: 6 of the 19, 3 of them
+    // post-quantum (.254's IKE, with ML-KEM-768, and its QUIC).
+    expect(summary.readiness.keyExchange).toEqual({ endpoints: 19, postQuantum: 11 });
     const tcpOnly = (await admin.get(`/api/crypto/endpoints?networkId=${networkId}&transport=tcp&pageSize=200`)).body.total as number;
-    expect(summary.endpoints).toBe(tcpOnly + 6);
+    expect(summary.endpoints).toBe(tcpOnly + 7);
 
     const bom = JSON.parse((await admin.get(`/api/crypto/cbom?networkIds=${networkId}`)).text) as { vulnerabilities: { id: string; affects: { ref: string }[] }[]; components: { name: string; "bom-ref": string; cryptoProperties: { assetType: string; protocolProperties?: Record<string, unknown>; algorithmProperties?: Record<string, unknown> }; properties?: { name: string; value: string }[] }[] };
     expect(cycloneDxProblems(bom)).toEqual([]);
@@ -294,6 +311,15 @@ describe("what UDP adds to findings, the summary, the CBOM, and the CSV", () => 
     ]));
     expect(protocol("IKEv1 at 192.0.2.21:500/udp").properties).toEqual(expect.arrayContaining([{ name: "nerdpoll:weakestTaken", value: "DES, MD5, MODP-768 (1), pre-shared key" }]));
     expect(protocol("DTLS 1.0 at 192.0.2.22:3391/udp").cryptoProperties.protocolProperties).toEqual(expect.objectContaining({ type: "dtls", version: "1.0" }));
+    // QUIC (#332): a type of its own in 1.7, with its TLS 1.3 suites; in 1.6 TLS, with a property that says QUIC.
+    const quic = protocol("QUIC 1, 2 at 192.0.2.254:443/udp");
+    expect(quic.cryptoProperties.protocolProperties).toMatchObject({ type: "quic", version: "1, 2", cipherSuites: [{ name: "TLS_AES_256_GCM_SHA384", tlsGroups: ["X25519MLKEM768", "X25519", "P-256"] }, {}, {}] });
+    expect(quic.properties).toEqual(expect.arrayContaining([{ name: "nerdpoll:tlsVersion", value: "TLS 1.3" }]));
+    const oldQuic = old.components.find((component) => component.name === quic.name)!;
+    expect(oldQuic.cryptoProperties.protocolProperties).toMatchObject({ type: "tls", version: "1.3" });
+    expect(oldQuic.properties).toEqual(expect.arrayContaining([{ name: "nerdpoll:protocol", value: "quic" }, { name: "nerdpoll:quicVersion", value: "1, 2" }]));
+    const plan = (await admin.get(`/api/crypto/cbom/plan?networkIds=${networkId}`)).body;
+    expect(JSON.stringify(plan)).not.toContain("DTLS 1.3 here");
     const mlKem = bom.components.find((component) => component.name === "ML-KEM-768")!;
     expect(mlKem.cryptoProperties).toEqual(expect.objectContaining({ assetType: "algorithm", oid: "2.16.840.1.101.3.4.4.2", algorithmProperties: expect.objectContaining({ primitive: "kem", nistQuantumSecurityLevel: 3 }) }));
     expect(bom.components.find((component) => component.name === "MODP-768")!.cryptoProperties.algorithmProperties).toEqual(expect.objectContaining({ primitive: "key-agree", nistQuantumSecurityLevel: 0 }));
@@ -306,6 +332,7 @@ describe("what UDP adds to findings, the summary, the CBOM, and the CSV", () => 
       "192.0.2.11:500 udp IKE",
       "192.0.2.21:500 udp IKE",
       "192.0.2.22:3391 udp DTLS",
+      "192.0.2.254:443 udp QUIC",
       "192.0.2.254:4433 udp DTLS",
       "192.0.2.254:4500 udp IKE",
       "192.0.2.254:500 udp IKE",

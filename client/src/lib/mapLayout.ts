@@ -448,6 +448,7 @@ export const KIND_TEXT: Record<string, string> = {
   cdp: "CDP",
   lldp: "LLDP",
   cloud: "cloud",
+  ipsec: "IPsec",
   ospf: "OSPF",
   bgp: "BGP",
   eigrp: "EIGRP",

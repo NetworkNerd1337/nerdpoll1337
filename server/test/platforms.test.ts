@@ -6,12 +6,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { asNumber, parseArp, parseBgpSummary, parseDisplayOspfPeer, parseVersion } from "../src/discovery/cli.js";
 import {
   parseFortiInterfaces,
+  parseFortiLldp,
   parsePanosAggregates,
   parsePanosBgpSummary,
   parsePanosInterfaces,
   parsePanosLldp,
+  parsePanosOspf,
   parsePanosVirtualRouters,
   parseRouterOsAddresses,
+  parseRouterOsBgpPeers,
   parseRouterOsBgpSessions,
   parseRouterOsNeighbors,
   parseRouterOsOspf,
@@ -29,6 +32,7 @@ import {
   PANOS_INFO,
   PANOS_INTERFACES,
   PANOS_LLDP,
+  PANOS_OSPF,
   PLATFORM_DEVICES,
   ROUTEROS_ADDRESSES,
   ROUTEROS_BGP,
@@ -39,6 +43,7 @@ import {
   VRP_BGP_PEER,
   VRP_OSPF_PEER,
 } from "./platformLab.js";
+import { FORTI_LLDP, ROUTEROS6_BGP } from "./sshDepthLab.js";
 
 let test: TestApp | undefined;
 afterEach(async () => {
@@ -230,6 +235,33 @@ describe("PAN-OS over SSH", () => {
   });
 });
 
+describe("neighbors no command listed before (#336)", () => {
+  it("reads PAN-OS's OSPF neighbors after the legend, each in its virtual router", () => {
+    const more = PANOS_OSPF.slice(PANOS_OSPF.indexOf("  =====")).replace("default", "dmz-vr").replace("198.51.100.169", "203.0.113.230").replace("0.0.0.0", "203.0.113.225").replace("full", "exstart");
+    expect(parsePanosOspf(`${PANOS_OSPF}\n${more}`)).toEqual([
+      { protocol: "ospf", source: "ssh", localInterface: "", localAddress: "", remoteAddress: "198.51.100.169", remoteId: "198.51.100.161", localId: "", remoteAs: null, state: "Full", up: true, vrf: "" },
+      { protocol: "ospf", source: "ssh", localInterface: "", localAddress: "203.0.113.225", remoteAddress: "203.0.113.230", remoteId: "198.51.100.161", localId: "", remoteAs: null, state: "ExStart", up: false, vrf: "dmz-vr" },
+    ]);
+    expect(parsePanosOspf("")).toEqual([]);
+  });
+
+  it("reads FortiOS's LLDP neighbors in both spellings, with a description over two lines", () => {
+    const neighbor = { protocol: "lldp", source: "ssh", localInterface: "port3", remoteName: "sd-core9.example.com", remoteInterface: "Ethernet1/7", remotePlatform: "Example Networks Switch Version 9.1", remoteIp: "198.51.100.85", remoteChassisId: "02:00:5e:00:85:01", remoteCapabilities: "Bridge, Router" };
+    expect(parseFortiLldp(FORTI_LLDP)).toEqual([neighbor]);
+    expect(parseFortiLldp(FORTI_LLDP.replaceAll("lldprx.neighbor.1.", "1 "))).toEqual([neighbor]);
+    // A port whose neighbor says neither its name nor its chassis is left out.
+    expect(parseFortiLldp("lldprx.neighbor.2.port.txt: port4\nlldprx.neighbor.2.ttl: 120")).toEqual([]);
+  });
+
+  it("reads RouterOS 6's BGP peers, without the ones that are turned off", () => {
+    expect(parseRouterOsBgpPeers(ROUTEROS6_BGP)).toEqual([
+      { protocol: "bgp", source: "ssh", localInterface: "", localAddress: "192.0.2.225", remoteAddress: "192.0.2.226", remoteId: "198.51.100.226", localId: "", remoteAs: 64996, state: "Established", up: true },
+    ]);
+    expect(parseRouterOsBgpPeers(' 0   name="isp" remote-address=192.0.2.226 remote-as=64996 state=active')).toMatchObject([{ state: "Active", up: false }]);
+    expect(parseRouterOsBgpPeers("bad command name peer (line 1 column 14)")).toEqual([]);
+  });
+});
+
 // --- MikroTik RouterOS --------------------------------------------------------------
 
 describe("MikroTik RouterOS over SSH", () => {
@@ -303,9 +335,9 @@ describe("command sets for FortiOS, PAN-OS, and RouterOS", () => {
     expect(PROFILES.fortios.identity[0]).toBe(VERSION_COMMANDS.fortios);
     expect(PROFILES.panos.identity[0]).toBe(VERSION_COMMANDS.panos);
     expect(PROFILES.routeros.identity[0]).toBe(VERSION_COMMANDS.routeros);
-    expect(pollCommands(PROFILES.fortios, { arp: true })).toEqual(["get system interface physical", "show system interface", "get system arp", "get router info ospf neighbor", "get router info bgp summary"]);
+    expect(pollCommands(PROFILES.fortios, { arp: true })).toEqual(["get system interface physical", "show system interface", "diagnose lldprx neighbor details", "diagnose lldp rx neighbor details", "get system arp", "get vpn ipsec tunnel summary", "get router info ospf neighbor", "get router info bgp summary"]);
     // show interface all serves the interfaces, the aggregate groups, and the virtual routers: it is asked once.
-    expect(pollCommands(PROFILES.panos, { arp: false })).toEqual(["show interface all", "show lldp neighbors all", "show routing protocol bgp summary"]);
+    expect(pollCommands(PROFILES.panos, { arp: false })).toEqual(["show interface all", "show lldp neighbors all", "show vpn ipsec-sa", "show vpn ike-sa", "show routing protocol ospf neighbor", "show routing protocol bgp summary"]);
     expect(pollCommands(PROFILES.routeros, { arp: true })).toEqual([
       "/system identity print",
       "/system routerboard print",
@@ -316,6 +348,7 @@ describe("command sets for FortiOS, PAN-OS, and RouterOS", () => {
       "/ipv6 neighbor print terse",
       "/routing ospf neighbor print",
       "/routing bgp session print",
+      "/routing bgp peer print status",
       "/interface bonding print terse",
       "/ip vrf print terse",
       "/interface bridge print terse",
@@ -347,7 +380,7 @@ function platformLab(seen: { host: string; commands: string[] }[]): SshRunner {
 }
 
 describe("FortiOS, PAN-OS, and RouterOS in a scan", () => {
-  it("opens no SSH session to a FortiGate that answered SNMP: its command set has no neighbor command", async () => {
+  it("asks a FortiGate that answered SNMP for its LLDP neighbors and its IPsec tunnels over SSH, and for nothing else", async () => {
     const seen: { host: string; commands: string[] }[] = [];
     const fortigate = syntheticDevice({
       sysName: "fw-snmp9.example.com",
@@ -369,7 +402,7 @@ describe("FortiOS, PAN-OS, and RouterOS in a scan", () => {
     expect((await admin.get(`/api/scans/${started.body.run.id}`)).body.run).toMatchObject({ status: "completed", devicesFound: 1 });
     const device = (await admin.get("/api/devices")).body.items[0];
     expect(device).toMatchObject({ platform: "FortiOS", polledVia: "snmp" });
-    expect(seen).toEqual([]);
+    expect(seen).toEqual([{ host: "198.51.100.185", commands: ["diagnose lldprx neighbor details", "diagnose lldp rx neighbor details", "get vpn ipsec tunnel summary"] }]);
   });
 
 
@@ -423,6 +456,7 @@ describe("FortiOS, PAN-OS, and RouterOS in a scan", () => {
     expect(peers(pa)).toEqual([
       ["bgp", "198.51.100.165", "ethernet1/1", "", ids["edge-fw9"]],
       ["bgp", "203.0.113.230", "ae1.20", "dmz-vr", null],
+      ["ospf", "198.51.100.169", "ethernet1/2", "", ids["core-rtr9"]],
     ]);
 
     type Link = { kind: string; localInterface: string; remoteName: string; remoteInterface: string };
