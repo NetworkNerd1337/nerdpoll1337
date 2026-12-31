@@ -39,7 +39,7 @@
       "devDependencies": ["@playwright/test"]
     },
     "client/package.json": {
-      "dependencies": ["qrcode-generator", "react", "react-dom", "react-router-dom"],
+      "dependencies": ["qrcode-generator", "react", "react-dom", "react-router-dom", "three"],
       "devDependencies": ["@types/react", "@types/react-dom", "@vitejs/plugin-react", "oxlint", "typescript", "vite", "vitest"]
     }
   },

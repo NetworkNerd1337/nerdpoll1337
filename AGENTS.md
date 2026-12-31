@@ -134,7 +134,7 @@ The stack is fixed. Do not change it without written approval in the issue (see 
 | Server | Express 5, zod 4 for every request body and query, net-snmp, ssh2, and for gNMI `@grpc/grpc-js` and `protobufjs` (approved in issue #146; only `Capabilities` and `Get`, never `Set`). |
 | Cloud | The providers' SDKs, approved in issue #9: `@aws-sdk/client-ec2`, `-elastic-load-balancing-v2`, `-network-firewall`, `-direct-connect`, `-sts`, `@azure/identity`, `@azure/arm-resourcegraph`, and `@google-cloud/compute` (all in use). Use `google-auth-library` and `google-gax` only through `@google-cloud/compute`: they are not direct dependencies. No other cloud package. |
 | Storage | `node:sqlite` (built into Node). One file, `<data>/nerdpoll.db`. No ORM, no other database. |
-| Client | React 19, react-router-dom 7, Vite 8, plain CSS in `client/src/index.css`. No CSS framework, no UI kit. |
+| Client | React 19, react-router-dom 7, Vite 8, plain CSS in `client/src/index.css`. three.js for the 3-D view of the cluster only, imported when it opens (approved in issue #321; `@types/three` is not). No CSS framework, no UI kit. |
 | Tests and lint | Vitest and supertest; oxlint. |
 | Container | `Dockerfile` on the digest-pinned `node:24-bookworm-slim` image. No apt packages. |
 
@@ -216,7 +216,7 @@ server/src/
     certificates.ts, identity.ts, channel.ts   the cluster's certificate authority, node.json, the mutual-TLS channel; join tokens
     service.ts                   roles, joining, heartbeats, and what the two masters say to each other
     replica.ts                   the HA master's copy of the database by SQLite changesets; every table needs a primary key, and tables that must stay on one node go in LOCAL_TABLES
-    compare.ts, facts.ts         comparing the two masters' copies, by a digest of each row (#313); what a node says about itself (#314). The picture of the cluster (#315) is client/src/lib/fabric.ts, FabricMarks.tsx, and ClusterFabric.tsx: SVG with a small camera of its own, no 3-D library
+    compare.ts, facts.ts         comparing the two masters' copies, by a digest of each row (#313); what a node says about itself (#314). The picture of the cluster (#315) is in client/src: lib/fabric.ts (what there is, where it stands, the camera, the name cards, what is under the pointer), ClusterFabric.tsx, and FabricMarks.tsx (the 2-D view, SVG). Its 3-D view (#321) is lib/fabricScene.ts and fabricDevices.ts, the only files that import three.js, loaded on demand. Without WebGL it shows the 2-D view
     takeover.ts, work.ts         when the HA master takes over by itself; the jobs a master gives its slaves
   https/                         HTTPS for the whole application (#218)
     material.ts, pkcs12.ts, pbe.ts, rc2.ts   reading uploaded certificates and keys (PEM, DER, PKCS #7, PFX, encrypted), and the chain
@@ -240,7 +240,7 @@ server/src/
   routes.ts, scheduler.ts        REST routes for the model, the scan scheduler
 server/test/                     Vitest suites with synthetic devices, fake cloud accounts (fakeAws.ts, fakeAzure.ts, fakeGcp.ts), and a fake NetBox (fakeNetbox.ts); lab.ts is the acceptance lab
 e2e/tests/                       the browser gate: one Playwright test per row of docs/acceptance.md; ownServer.ts runs a NerdPoll of a test file's own
-client/src/                      React UI: pages/, components/, lib/ (mapLayout.ts lays out the Map; no graph or canvas library; docs.ts, docsLinks.ts, and markdown.ts are the guides behind the Docs button)
+client/src/                      React UI: pages/, components/, lib/ (mapLayout.ts lays out the Map; no graph library; docs.ts, docsLinks.ts, and markdown.ts are the guides behind the Docs button)
 scripts/                         repository checks, release checks and notes (release-notes.mjs), dev runner, docker smoke test
 ```
 

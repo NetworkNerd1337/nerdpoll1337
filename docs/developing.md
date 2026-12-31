@@ -286,6 +286,7 @@ The stack below is approved. To add, remove, or swap a dependency, language, run
 | node:sqlite | server | The database. Built into Node, so it is not a package. |
 | react, react-dom, react-router-dom | client | The UI. |
 | qrcode-generator | client | The QR code for authenticator-app setup. No dependencies. |
+| three | client | The 3-D view of a cluster: light, shadows, and reflections, through WebGL. No dependencies. Loaded only when that view opens, as a file of its own. Its types are our own (`client/src/lib/three.d.ts`). Approved in issue #321. |
 | typescript, vite, @vitejs/plugin-react, tsx | dev | Build and dev server. |
 | vitest, supertest, oxlint, @types/* | dev | Tests, API tests, lint, type declarations. |
 | @playwright/test | e2e (dev) | The browser gate: every acceptance row in Chromium. Pinned exactly. Approved in issue #2 for `e2e/` only. Its browser is downloaded by `npx playwright install`, not by an install script. |

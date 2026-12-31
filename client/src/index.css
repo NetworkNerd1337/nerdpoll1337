@@ -43,15 +43,11 @@
   --fabric-standby: #6a4e86;
   --fabric-slave: #1f6a78;
   --fabric-agent: #2a6a4a;
-  --fabric-light: #ffffff;
   --fabric-shade: #0e1a22;
   --fabric-etch: #ffffff;
   --fabric-screen: #0f1d26;
   --fabric-glow: #8fe3c0;
   --fabric-body: 92%;
-  --fabric-top: 78%;
-  --fabric-side: 74%;
-  --fabric-back: 66%;
   --fabric-floor: rgba(47, 111, 143, 0.13);
   --fabric-line: rgba(28, 36, 32, 0.13);
   --fabric-under: rgba(28, 36, 32, 0.32);
@@ -123,15 +119,11 @@ html[data-theme="dark"] {
   --fabric-standby: #c6b0dd;
   --fabric-slave: #7ec4c4;
   --fabric-agent: #7dcaa0;
-  --fabric-light: #a8bccf;
   --fabric-shade: #0b1016;
   --fabric-etch: #ffffff;
   --fabric-screen: #080d12;
   --fabric-glow: #8fdeb4;
   --fabric-body: 46%;
-  --fabric-top: 62%;
-  --fabric-side: 32%;
-  --fabric-back: 28%;
   --fabric-floor: rgba(142, 182, 255, 0.12);
   --fabric-line: rgba(142, 182, 255, 0.16);
   --fabric-under: rgba(0, 0, 0, 0.6);
@@ -6497,15 +6489,36 @@ fieldset textarea {
   outline-offset: -3px;
 }
 
-.fabric-stage > svg {
-  display: block;
+.fabric-surface {
+  position: absolute;
+  inset: 0;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
 }
 
-.fabric-dragging > svg {
+.fabric-surface-over {
+  cursor: pointer;
+}
+
+.fabric-dragging .fabric-surface {
   cursor: grabbing;
+}
+
+.fabric-surface > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fabric-canvas {
+  opacity: 0;
+}
+
+.fabric-canvas-ready {
+  opacity: 1;
+  transition: opacity 0.35s ease-out;
 }
 
 .fabric-hint {
@@ -6574,35 +6587,15 @@ fieldset textarea {
   cursor: pointer;
 }
 
-.fabric-is-bad.fabric-device .fabric-face,
-.fabric-is-bad.fabric-device .fabric-dais {
+.fabric-is-bad.fabric-device .fabric-face-front {
   filter: saturate(0.2);
-}
-
-.fabric-face {
-  stroke-width: 3;
-  stroke-linejoin: round;
 }
 
 .fabric-face-front {
   fill: color-mix(in srgb, var(--kind) var(--fabric-body), var(--fabric-shade));
   stroke: color-mix(in srgb, var(--kind) var(--fabric-body), var(--fabric-shade));
-}
-
-.fabric-face-top {
-  fill: color-mix(in srgb, var(--kind) var(--fabric-top), var(--fabric-light));
-  stroke: color-mix(in srgb, var(--kind) var(--fabric-top), var(--fabric-light));
-}
-
-.fabric-face-left,
-.fabric-face-right {
-  fill: color-mix(in srgb, var(--kind) var(--fabric-side), var(--fabric-shade));
-  stroke: color-mix(in srgb, var(--kind) var(--fabric-side), var(--fabric-shade));
-}
-
-.fabric-face-back {
-  fill: color-mix(in srgb, var(--kind) var(--fabric-back), var(--fabric-shade));
-  stroke: color-mix(in srgb, var(--kind) var(--fabric-back), var(--fabric-shade));
+  stroke-width: 3;
+  stroke-linejoin: round;
 }
 
 .fabric-gloss {
@@ -6619,24 +6612,8 @@ fieldset textarea {
   stop-opacity: 0;
 }
 
-.fabric-dais {
-  fill: color-mix(in srgb, var(--kind) 22%, var(--bg-elevated));
-  stroke: color-mix(in srgb, var(--kind) 70%, var(--bg-elevated));
-  stroke-width: 1.5;
-}
-
-.fabric-dais-side {
-  fill: color-mix(in srgb, var(--kind) 48%, var(--bg-muted));
-}
-
 .fabric-plate {
   fill: color-mix(in srgb, var(--fabric-shade) 26%, transparent);
-}
-
-.fabric-lid {
-  fill: none;
-  stroke: color-mix(in srgb, var(--fabric-etch) 32%, transparent);
-  stroke-width: 1.5;
 }
 
 .fabric-etch {
@@ -6730,13 +6707,6 @@ fieldset textarea {
   stroke-linecap: round;
 }
 
-.fabric-ripple {
-  fill: none;
-  stroke: var(--kind);
-  stroke-width: 1.5;
-  opacity: 0.4;
-}
-
 .fabric-faded {
   opacity: 0.28;
 }
@@ -6769,15 +6739,9 @@ fieldset textarea {
 }
 
 .fabric-wire path,
-.fabric-wire-shadow,
 .fabric-sample path {
   fill: none;
   stroke-linecap: round;
-}
-
-.fabric-wire-shadow {
-  stroke: var(--fabric-under);
-  opacity: 0.16;
 }
 
 .fabric-wire-line {
@@ -6795,11 +6759,6 @@ fieldset textarea {
 
 .fabric-tone-down .fabric-wire-line {
   stroke-dasharray: 10 8;
-}
-
-.fabric-wire-shine {
-  stroke: var(--fabric-gloss);
-  pointer-events: none;
 }
 
 .fabric-wire-halo {
@@ -6851,12 +6810,6 @@ fieldset textarea {
   }
 }
 
-@keyframes fabric-ripple {
-  50% {
-    opacity: 0.08;
-  }
-}
-
 .fabric-flow-slow {
   animation: fabric-flow 2.6s linear infinite;
 }
@@ -6877,20 +6830,12 @@ fieldset textarea {
   animation: fabric-turn 5s linear infinite;
 }
 
-.fabric-ripple {
-  animation: fabric-ripple 2.4s ease-in-out infinite;
-}
-
-.fabric-ripple-1 {
-  animation-delay: 0.6s;
-}
-
-.fabric-still :is(.fabric-flow, .fabric-led, .fabric-sweep, .fabric-ripple) {
+.fabric-still :is(.fabric-flow, .fabric-led, .fabric-sweep) {
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fabric :is(.fabric-flow, .fabric-led, .fabric-sweep, .fabric-ripple) {
+  .fabric :is(.fabric-flow, .fabric-led, .fabric-sweep) {
     animation: none;
   }
 }

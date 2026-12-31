@@ -1,27 +1,13 @@
 import type { ReactNode } from "react";
-import type { FabricKind, FaceName } from "../lib/fabric";
+import { EMBLEM, type FabricKind } from "../lib/fabric";
 
-// What is on each side of a device in the picture of the cluster (#315), in hundredths of a unit: a master 110 wide,
-// 150 high, and 95 deep; a slave 130 by 62 by 90; a polling agent's switch 170 by 40 by 95. The colors come from the
-// device's own, in client/src/index.css.
+// The front of each device in the 2-D view of the cluster (#315) and in the legend, in hundredths of a unit: a master 110
+// wide and 150 high, a slave 130 by 62, and a polling agent's switch 170 by 40. The colors come from the device's own, in
+// client/src/index.css. The 3-D view has models of the same devices, in lib/fabricDevices.ts.
 
 const times = (count: number, draw: (at: number) => ReactNode): ReactNode[] => Array.from({ length: count }, (_, at) => draw(at));
 
-/** The data a master holds. */
-const Stack = () => <path className="fabric-etch" d="M-17-12C-17-21 17-21 17-12S-17-3-17-12V12C-17 21 17 21 17 12V-12M-17 0C-17 9 17 9 17 0" />;
-/** The same data twice, for the HA master. */
-const Copy = () => <path className="fabric-etch" d="M-21-9C-21-16 5-16 5-9S-21-2-21-9V9C-21 16 5 16 5 9V-9M10-15C17-15 21-12.5 21-9.500V9C21 13 17 15 11 15.5" />;
-/** A dish that listens around itself. */
-const Waves = () => <path className="fabric-etch" d="M-9 9A13 13 0 0 1-9-9M9-9A13 13 0 0 1 9 9M-17 17A24 24 0 0 1-17-17M17-17A24 24 0 0 1 17 17" />;
-/** A program in a chip. */
-const Chip = () => <path className="fabric-etch" d="M-13-13H13V13H-13ZM-7-13V-20M7-13V-20M-7 13V20M7 13V20M-13-7H-20M-13 7H-20M13-7H20M13 7H20" />;
-
-const EMBLEM: Record<FabricKind, () => ReactNode> = { master: Stack, standby: Copy, slave: Waves, agent: Chip };
-
-/** Slots that let the air through. */
-function Vents({ x, y, count, length, gap = 7, down = false }: { x: number; y: number; count: number; length: number; gap?: number; down?: boolean }) {
-  return times(count, (at) => (down ? <rect key={at} className="fabric-vent" x={x + at * gap} y={y} width={3} height={length} rx={1.5} /> : <rect key={at} className="fabric-vent" x={x} y={y + at * gap} width={length} height={3} rx={1.5} />));
-}
+const Emblem = ({ kind }: { kind: FabricKind }) => <path className="fabric-etch" d={EMBLEM[kind]} />;
 
 function TowerFront({ kind }: { kind: "master" | "standby" }) {
   return (
@@ -29,7 +15,7 @@ function TowerFront({ kind }: { kind: "master" | "standby" }) {
       <rect className="fabric-plate" x={8} y={8} width={94} height={134} rx={6} />
       <rect className="fabric-screen" x={15} y={15} width={80} height={27} rx={4} />
       <g transform="translate(31 28.5) scale(0.5)">
-        <g className="fabric-on-screen">{kind === "master" ? <Stack /> : <Copy />}</g>
+        <g className="fabric-on-screen"><Emblem kind={kind} /></g>
       </g>
       {times(5, (at) => (
         <rect key={at} className={`fabric-bar fabric-bar-${at}`} x={49 + at * 8.5} y={21} width={5} height={15} rx={1.5} />
@@ -85,7 +71,7 @@ function SwitchFront() {
       <rect className="fabric-screen" x={130} y={9} width={30} height={16.5} rx={3} />
       <g transform="translate(145 17.2) scale(0.32)">
         <g className="fabric-on-screen">
-          <Chip />
+          <Emblem kind="agent" />
         </g>
       </g>
       {times(3, (at) => (
@@ -98,41 +84,6 @@ function SwitchFront() {
 
 export function FrontArt({ kind }: { kind: FabricKind }) {
   return kind === "master" || kind === "standby" ? <TowerFront kind={kind} /> : kind === "slave" ? <SlaveFront /> : <SwitchFront />;
-}
-
-/** One side of a device in the 3-D view. */
-export function FaceArt({ kind, side, width, height }: { kind: FabricKind; side: FaceName; width: number; height: number }) {
-  if (side === "front") return <FrontArt kind={kind} />;
-  if (side === "top") {
-    const Emblem = EMBLEM[kind];
-    return (
-      <>
-        <rect className="fabric-lid" x={7} y={7} width={width - 14} height={height - 14} rx={7} />
-        <g transform={`translate(${width / 2} ${height / 2}) scale(${kind === "agent" ? 1.35 : 1.2})`}>
-          <Emblem />
-        </g>
-      </>
-    );
-  }
-  const tower = height > 100;
-  if (side === "back") {
-    return (
-      <>
-        <rect className="fabric-plate" x={6} y={6} width={width - 12} height={height - 12} rx={5} />
-        {tower
-          ? times(4, (at) => (
-              <g key={at} transform={`translate(${33 + (at % 2) * 44} ${38 + Math.floor(at / 2) * 44})`}>
-                <circle className="fabric-bay" r={17} />
-                <circle className="fabric-scope" r={11} />
-                <circle className="fabric-scope" r={4} />
-              </g>
-            ))
-          : null}
-        <Vents x={14} y={tower ? 112 : 12} count={tower ? 3 : 2} length={width - 28} />
-      </>
-    );
-  }
-  return tower ? <Vents x={18} y={22} count={5} length={height - 60} gap={14} down /> : <Vents x={14} y={height / 2 - 9} count={3} length={width - 28} />;
 }
 
 /** The small device beside a name in the legend and the panel, and on a node's own page. */

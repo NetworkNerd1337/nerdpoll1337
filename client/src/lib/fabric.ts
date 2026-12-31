@@ -2,9 +2,9 @@
  * The cluster's connections as a picture (#315), kept apart from the component that draws it: which nodes and
  * connections there are, where they stand, how the camera sees them, and where each name card fits.
  *
- * The world is measured in units of about a rack's width: x to the right, z toward whoever looks, y up. The 3-D view is
- * drawn as SVG by the small camera below, so it is sharp at every size, takes its colors from the theme, and needs no
- * 3-D library.
+ * The world is measured in units of about a rack's width: x to the right, z toward whoever looks, y up. The camera
+ * below is the one there is: the 2-D view (SVG), the name cards, and what is under the pointer use it as it is, and the
+ * three.js scene (fabricScene.ts, #321) sets its own to see exactly the same.
  */
 import { copyText as standing, jobsText, NODE_STATE, nowText, roleText } from "./cluster";
 import type { ClusterLink, ClusterNode, ClusterStatus } from "./types";
@@ -123,6 +123,14 @@ export const SIZE: Record<FabricKind, Box> = {
   agent: { w: 1.7, h: 0.4, d: 0.95 },
 };
 
+/** What is drawn on the lid of each kind, as a path around its middle: the data a master holds, the same data twice, a dish that listens around itself, and a program in a chip. */
+export const EMBLEM: Record<FabricKind, string> = {
+  master: "M-17-12C-17-21 17-21 17-12S-17-3-17-12V12C-17 21 17 21 17 12V-12M-17 0C-17 9 17 9 17 0",
+  standby: "M-21-9C-21-16 5-16 5-9S-21-2-21-9V9C-21 16 5 16 5 9V-9M10-15C17-15 21-12.5 21-9.500V9C21 13 17 15 11 15.5",
+  slave: "M-9 9A13 13 0 0 1-9-9M9-9A13 13 0 0 1 9 9M-17 17A24 24 0 0 1-17-17M17-17A24 24 0 0 1 17 17",
+  agent: "M-13-13H13V13H-13ZM-7-13V-20M7-13V-20M-7 13V20M7 13V20M-13-7H-20M-13 7H-20M13-7H20M13 7H20",
+};
+
 /** How high the masters stand on their dais. */
 export const DAIS = 0.14;
 /** How far the dais reaches, against half the diagonal of the device on it. Connections plug into its rim. */
@@ -182,8 +190,10 @@ export type Stage = { width: number; height: number };
 export type Camera = {
   /** Where a point of the world is on the stage. */
   at: (point: Vec) => Point;
-  /** How near it is: what is nearer is drawn later. */
+  /** How near it is. */
   depth: (point: Vec) => number;
+  /** The same camera for three.js: how far it stands from the middle of the floor, from where, and where that middle is on the stage. */
+  eye: { far: number; yaw: number; pitch: number; middle: Point };
   /** Pixels to one unit in the middle. */
   unit: number;
   flat: boolean;
@@ -194,21 +204,21 @@ export const PITCH = { min: 0.22, max: 1.32 };
 export const ZOOM = { min: 0.5, max: 4 };
 /** How steeply the camera looks down at first, in radians from the horizon: more for many nodes and on a narrow stage, so that they do not hide each other. */
 export const homePitch = (nodes: number, stage: Stage): number => clamp(Math.max(0.62 + (nodes - 8) * 0.03, 1.28 - (stage.width / stage.height) * 0.5), 0.62, 1.02);
-/** How far the camera stands off. Far: only a little perspective, so a device's front stays readable everywhere. */
-const FAR = 30;
+/** How far the camera stands off: near enough for depth, and far enough that the nodes in front do not tower over the others. */
+const farOf = (spots: Map<string, Spot>): number => Math.max(17, 2.8 * Math.max(0, ...[...spots.values()].map((spot) => Math.hypot(spot.x, spot.z))));
 /** The largest a device is drawn before anyone zooms in. */
 const MAX_UNIT = 104;
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
-function look(view: Pick<View, "flat" | "yaw" | "pitch">): (point: Vec) => { x: number; y: number; depth: number } {
+function look(view: Pick<View, "flat" | "yaw" | "pitch">, far: number): (point: Vec) => { x: number; y: number; depth: number } {
   if (view.flat) return ({ x, z }) => ({ x, y: z, depth: z });
   const [cy, sy, cp, sp] = [Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.pitch), Math.sin(view.pitch)];
   return ({ x, y, z }) => {
     const across = x * cy - z * sy;
     const toward = x * sy + z * cy;
     const depth = toward * cp + y * sp;
-    const scale = FAR / (FAR - Math.min(depth, FAR * 0.8));
+    const scale = far / (far - Math.min(depth, far * 0.8));
     return { x: across * scale, y: (toward * sp - y * cp) * scale, depth };
   };
 }
@@ -219,7 +229,8 @@ const EDGE = { x: 58, top: 66, bottom: 88 };
 /** A camera that has every node in view when nothing is moved yet, whatever the size of the stage. */
 export function cameraFor(nodes: Pick<FabricNode, "id" | "kind">[], spots: Map<string, Spot>, stage: Stage, view: View): Camera {
   const first = homePitch(nodes.length, stage);
-  const home = look({ flat: view.flat, yaw: HOME.yaw, pitch: first });
+  const far = farOf(spots);
+  const home = look({ flat: view.flat, yaw: HOME.yaw, pitch: first }, far);
   let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
   for (const node of nodes) {
     const spot = spots.get(node.id)!;
@@ -241,13 +252,16 @@ export function cameraFor(nodes: Pick<FabricNode, "id" | "kind">[], spots: Map<s
   const fit = Math.min((stage.width - 2 * edge) / (right - left), (stage.height - EDGE.top - EDGE.bottom) / (bottom - top), MAX_UNIT);
   const unit = Math.max(6, fit) * view.zoom;
   const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
-  const seen = look({ ...view, pitch: clamp(first + view.pitch, PITCH.min, PITCH.max) });
+  const pitch = clamp(first + view.pitch, PITCH.min, PITCH.max);
+  const seen = look({ ...view, pitch }, far);
+  const at = (point: Vec): Point => {
+    const p = seen(point);
+    return { x: stage.width / 2 + view.panX + (p.x - middle.x) * unit, y: EDGE.top + (stage.height - EDGE.top - EDGE.bottom) / 2 + view.panY + (p.y - middle.y) * unit };
+  };
   return {
-    at: (point) => {
-      const p = seen(point);
-      return { x: stage.width / 2 + view.panX + (p.x - middle.x) * unit, y: EDGE.top + (stage.height - EDGE.top - EDGE.bottom) / 2 + view.panY + (p.y - middle.y) * unit };
-    },
+    at,
     depth: (point) => seen(point).depth,
+    eye: { far, yaw: view.yaw, pitch, middle: at({ x: 0, y: 0, z: 0 }) },
     unit,
     flat: view.flat,
   };
@@ -255,36 +269,29 @@ export function cameraFor(nodes: Pick<FabricNode, "id" | "kind">[], spots: Map<s
 
 // --- a device as a box --------------------------------------------------------------
 
-export type FaceName = "front" | "back" | "left" | "right" | "top";
-/** A side of a box that shows: its corners, and the matrix that lays a picture of `width` by `height` hundredths on it. */
-export type Face = { name: FaceName; points: Point[]; matrix: string; width: number; height: number };
-
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** The sides of a turned box that face the camera, from the back to the front. */
-export function boxFaces(camera: Camera, spot: Spot, box: Box, base = 0, turn = TURN): Face[] {
+/** The sides of a turned box that face the camera, each as its corners: where a device is on the stage. */
+export function boxFaces(camera: Camera, spot: Spot, box: Box, base = 0, turn = TURN): Point[][] {
   const [c, s] = [Math.cos(turn), Math.sin(turn)];
-  const world = (x: number, y: number, z: number): Vec => ({ x: spot.x + x * c + z * s, y: base + y, z: spot.z - x * s + z * c });
   const [w, h, d] = [box.w / 2, box.h, box.d / 2];
-  const sides: [FaceName, [number, number, number], [number, number, number], [number, number, number], number, number][] = [
-    // name, its top left corner as seen from outside, the corner to the right of it, the corner under it, width, height
-    ["back", [w, h, -d], [-w, h, -d], [w, 0, -d], box.w, h],
-    ["left", [-w, h, -d], [-w, h, d], [-w, 0, -d], box.d, h],
-    ["right", [w, h, d], [w, h, -d], [w, 0, d], box.d, h],
-    ["front", [-w, h, d], [w, h, d], [-w, 0, d], box.w, h],
-    ["top", [-w, h, -d], [w, h, -d], [-w, h, d], box.w, box.d],
-  ];
-  return sides.flatMap(([name, origin, across, down, width, height]) => {
-    const [o, u, v] = [origin, across, down].map((corner) => camera.at(world(...corner))) as [Point, Point, Point];
-    const far = camera.at(world(across[0] + down[0] - origin[0], across[1] + down[1] - origin[1], across[2] + down[2] - origin[2]));
-    if ((u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x) <= 0.5) return [];
-    const [wide, high] = [width * 100, height * 100];
-    const matrix = `matrix(${[(u.x - o.x) / wide, (u.y - o.y) / wide, (v.x - o.x) / high, (v.y - o.y) / high].map((each) => each.toFixed(5)).join(" ")} ${round(o.x)} ${round(o.y)})`;
-    return [{ name, points: [o, u, far, v], matrix, width: wide, height: high }];
-  });
+  const at = (x: number, y: number, z: number): Point => camera.at({ x: spot.x + x * c + z * s, y: base + y, z: spot.z - x * s + z * c });
+  // Each clockwise as seen from outside.
+  const sides = [
+    [at(w, h, -d), at(-w, h, -d), at(-w, 0, -d), at(w, 0, -d)],
+    [at(-w, h, -d), at(-w, h, d), at(-w, 0, d), at(-w, 0, -d)],
+    [at(w, h, d), at(w, h, -d), at(w, 0, -d), at(w, 0, d)],
+    [at(-w, h, d), at(w, h, d), at(w, 0, d), at(-w, 0, d)],
+    [at(-w, h, -d), at(w, h, -d), at(w, h, d), at(-w, h, d)],
+  ] as [Point, Point, Point, Point][];
+  return sides.filter(([o, u, , v]) => (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x) > 0.5);
 }
 
-export const polygon = (points: Point[]): string => points.map((point) => `${round(point.x)},${round(point.y)}`).join(" ");
+/** Whether a point is inside corners that go round one way. */
+const inside = (point: Point, corners: Point[]): boolean => corners.every((a, at) => {
+  const b = corners[(at + 1) % corners.length]!;
+  return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= 0;
+});
 
 /** A circle on the floor, as a path. */
 export function floorRing(camera: Camera, center: Spot, radius: number, y = 0, from = 0, to = 2 * Math.PI): string {
@@ -315,7 +322,9 @@ export function markRect(camera: Camera, spot: Spot, kind: FabricKind): Rect {
 
 // --- the connections ------------------------------------------------------------------
 
-export type Curve = { path: string; shadow: string; middle: Point; depth: number };
+type End = { spot: Spot; kind: FabricKind };
+/** A connection's way through the world: its two ends, and the point that bends it (a quadratic curve). */
+export type Arc = { from: Vec; bend: Vec; to: Vec };
 
 /** How far from its middle a connection leaves a device. */
 function edgeOf(kind: FabricKind, dx: number, dz: number, flat: boolean): number {
@@ -325,30 +334,55 @@ function edgeOf(kind: FabricKind, dx: number, dz: number, flat: boolean): number
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   const x = Math.abs(dx * c - dz * s);
   const z = Math.abs(dx * s + dz * c);
-  return Math.min(x > 0.001 ? across / x : Infinity, z > 0.001 ? along / z : Infinity) + (flat ? 0.1 : -0.04);
+  return Math.min(x > 0.001 ? across / x : Infinity, z > 0.001 ? along / z : Infinity) + (flat ? 0.1 : -0.02);
 }
 
-/** A connection between two devices: an arc over the floor with its shadow under it, or in the 2-D view a slight bend. */
-export function linkCurve(camera: Camera, from: { spot: Spot; kind: FabricKind }, to: { spot: Spot; kind: FabricKind }): Curve {
+/** A connection between two devices: a cable that rises over the floor, or in the 2-D view a slight bend. */
+export function linkArc(from: End, to: End, flat: boolean): Arc {
   const [dx, dz] = [to.spot.x - from.spot.x, to.spot.z - from.spot.z];
   const length = Math.hypot(dx, dz) || 1;
   const [nx, nz] = [dx / length, dz / length];
-  const socket = (end: typeof from, sign: 1 | -1): Vec => {
+  const socket = (end: End, sign: 1 | -1): Vec => {
     const box = SIZE[end.kind];
-    const raised = !camera.flat && (end.kind === "master" || end.kind === "standby");
-    const reach = raised ? (Math.hypot(box.w, box.d) / 2) * DAIS_REACH - 0.04 : edgeOf(end.kind, nx, nz, camera.flat);
-    return { x: end.spot.x + sign * nx * reach, y: raised ? DAIS : box.h * 0.5, z: end.spot.z + sign * nz * reach };
+    const raised = !flat && (end.kind === "master" || end.kind === "standby");
+    const reach = raised ? (Math.hypot(box.w, box.d) / 2) * DAIS_REACH - 0.02 : edgeOf(end.kind, nx, nz, flat);
+    return { x: end.spot.x + sign * nx * reach, y: raised ? DAIS * 0.55 : box.h * 0.5, z: end.spot.z + sign * nz * reach };
   };
   const [a, b] = [socket(from, 1), socket(to, -1)];
-  const lift = camera.flat ? 0 : clamp(length * 0.2, 0.35, 1.5);
-  const bend = camera.flat ? clamp(length * 0.035, 0, 0.22) : 0;
-  const top: Vec = { x: (a.x + b.x) / 2 - nz * bend, y: (a.y + b.y) / 2 + lift * 2 * 0.8, z: (a.z + b.z) / 2 + nx * bend };
-  const quad = (p: Vec, q: Vec, r: Vec) => [p, q, r].map((point) => camera.at(point)).map((point) => `${round(point.x)} ${round(point.y)}`);
-  const [p, q, r] = quad(a, top, b);
-  const floor = (point: Vec): Vec => ({ ...point, y: 0 });
-  const [fp, fq, fr] = quad(floor(a), floor(top), floor(b));
-  const half: Vec = { x: a.x / 4 + top.x / 2 + b.x / 4, y: a.y / 4 + top.y / 2 + b.y / 4, z: a.z / 4 + top.z / 2 + b.z / 4 };
-  return { path: `M${p}Q${q} ${r}`, shadow: `M${fp}Q${fq} ${fr}`, middle: camera.at(half), depth: camera.depth({ ...half, y: 0 }) };
+  const lift = flat ? 0 : clamp(length * 0.2, 0.35, 1.5);
+  const bend = flat ? clamp(length * 0.035, 0, 0.22) : 0;
+  return { from: a, bend: { x: (a.x + b.x) / 2 - nz * bend, y: (a.y + b.y) / 2 + lift * 1.6, z: (a.z + b.z) / 2 + nx * bend }, to: b };
+}
+
+/** A point of it, from 0 at its start to 1 at its end. */
+export function alongArc({ from, bend, to }: Arc, t: number): Vec {
+  const [p, q, r] = [(1 - t) * (1 - t), 2 * t * (1 - t), t * t];
+  return { x: from.x * p + bend.x * q + to.x * r, y: from.y * p + bend.y * q + to.y * r, z: from.z * p + bend.z * q + to.z * r };
+}
+
+/** A connection in the 2-D view, as a path. */
+export function arcPath(camera: Camera, { from, bend, to }: Arc): string {
+  const [p, q, r] = [from, bend, to].map((point) => camera.at(point)).map((point) => `${round(point.x)} ${round(point.y)}`);
+  return `M${p}Q${q} ${r}`;
+}
+
+/** The node or the connection under a point of the 3-D view: the nearest device there, or a cable within reach. */
+export function pickAt(camera: Camera, point: Point, devices: { id: string; faces: Point[][]; depth: number }[], cables: { id: string; arc: Arc }[], reach = 9): string | null {
+  const device = devices.filter((each) => each.faces.some((face) => inside(point, face))).sort((a, b) => b.depth - a.depth)[0];
+  if (device) return device.id;
+  let best: { id: string; gap: number } | null = null;
+  for (const { id, arc } of cables) {
+    let last = camera.at(arc.from);
+    for (let step = 1; step <= 20; step += 1) {
+      const next = camera.at(alongArc(arc, step / 20));
+      const [dx, dy] = [next.x - last.x, next.y - last.y];
+      const t = clamp(((point.x - last.x) * dx + (point.y - last.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const gap = Math.hypot(point.x - last.x - dx * t, point.y - last.y - dy * t);
+      if (gap <= reach && (!best || gap < best.gap)) best = { id, gap };
+      last = next;
+    }
+  }
+  return best?.id ?? null;
 }
 
 // --- the name cards -------------------------------------------------------------------

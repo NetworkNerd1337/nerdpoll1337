@@ -1,46 +1,50 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { NODE_STATE, onlineText } from "../lib/cluster";
 import {
+  alongArc,
+  arcPath,
   bounds,
   boxFaces,
   cameraFor,
   clamp,
   DAIS,
-  DAIS_REACH,
   fabricOf,
   floorRing,
   HOME,
   homePitch,
   KIND_NAME,
-  linkCurve,
+  linkArc,
   linkLook,
   markRect,
   nameOf,
+  pickAt,
   PITCH,
   placeCards,
   placeNodes,
-  polygon,
   SIZE,
   troubles,
   whatOf,
   ZOOM,
+  type Arc,
   type Camera,
   type CardAsk,
   type CardSide,
-  type Curve,
   type Fabric,
   type FabricKind,
   type FabricLink,
   type FabricNode,
-  type Face,
   type LinkLook,
+  type Point,
   type Rect,
   type Spot,
+  type Stage,
   type View,
 } from "../lib/fabric";
+import type { FabricScene, ScenePicture } from "../lib/fabricScene";
 import type { ClusterStatus } from "../lib/types";
-import { FabricSwatch, FaceArt, FrontArt } from "./FabricMarks";
+import { FabricSwatch, FrontArt } from "./FabricMarks";
 import { Dash, When } from "./ui";
 
 const REMEMBERED = "nerdpoll.fabric";
@@ -61,7 +65,8 @@ const STATE_CLASS: Record<FabricNode["state"], string> = { online: "ok", offline
 const stateText = (node: FabricNode): string => (node.state === "unknown" ? "Not known" : NODE_STATE[node.state].label);
 const statePill = (node: FabricNode): string => (node.state === "unknown" ? "" : NODE_STATE[node.state].pill);
 
-type Drawn = { node: FabricNode; spot: Spot; base: number; faces: Face[]; rect: Rect; depth: number };
+type Drawn = { node: FabricNode; faces: Point[][]; rect: Rect; depth: number };
+type Turn = Omit<View, "flat">;
 
 /** The cluster as an interactive picture (#315): its nodes as devices, and each connection as it is now. */
 export function ClusterFabric({ status }: { status: ClusterStatus }) {
@@ -70,6 +75,9 @@ export function ClusterFabric({ status }: { status: ClusterStatus }) {
   const [view, setView] = useState<Omit<View, "flat">>(HOME);
   const [chosen, setChosen] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  /** This browser cannot draw the 3-D view: no WebGL, or its file did not arrive. */
+  const [without, setWithout] = useState(false);
+  const flat = kept.flat || without;
   const frame = useRef<HTMLDivElement>(null);
 
   const keep = (change: Partial<Remembered>) => {
@@ -96,9 +104,9 @@ export function ClusterFabric({ status }: { status: ClusterStatus }) {
     <div className={`fabric${kept.still ? " fabric-still" : ""}`} ref={frame}>
       <div className="fabric-bar-top">
         <div className="fabric-views" role="group" aria-label="View">
-          {[false, true].map((flat) => (
-            <button key={String(flat)} type="button" className="btn btn-small" aria-pressed={kept.flat === flat} onClick={() => (keep({ flat }), setView(HOME))}>
-              {flat ? "2-D view" : "3-D view"}
+          {[false, true].map((each) => (
+            <button key={String(each)} type="button" className="btn btn-small" aria-pressed={flat === each} disabled={!each && without} onClick={() => (keep({ flat: each }), setView(HOME))}>
+              {each ? "2-D view" : "3-D view"}
             </button>
           ))}
         </div>
@@ -132,7 +140,7 @@ export function ClusterFabric({ status }: { status: ClusterStatus }) {
         </div>
       </div>
       <div className="fabric-body">
-        <FabricStage fabric={fabric} ha={status.ha} view={{ ...view, flat: kept.flat }} spare={spare} chosen={picked} onChoose={setChosen} onView={setView} onZoom={zoom} />
+        <FabricStage fabric={fabric} ha={status.ha} goal={view} flat={flat} without={without} still={kept.still} spare={spare} chosen={picked} onChoose={setChosen} onView={setView} onZoom={zoom} onWithout={() => setWithout(true)} />
         <FabricPanel fabric={fabric} status={status} chosen={picked} onChoose={setChosen} />
       </div>
     </div>
@@ -154,6 +162,51 @@ function useStage() {
   return { ref, size };
 }
 
+const REDUCED = "(prefers-reduced-motion: reduce)";
+function useReduced(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia?.(REDUCED).matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia?.(REDUCED);
+    const onChange = () => setReduced(query.matches);
+    query?.addEventListener("change", onChange);
+    return () => query?.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
+}
+
+/** The view on its way to where it was sent: it glides there, or is there at once. */
+function useGlide(goal: Turn, atOnce: boolean): Turn {
+  const [, draw] = useReducer((times: number) => times + 1, 0);
+  const here = useRef(goal);
+  if (atOnce) here.current = goal;
+  useEffect(() => {
+    if (atOnce) return;
+    let last = performance.now();
+    let frame = 0;
+    const step = (time: number) => {
+      const share = 1 - Math.exp(-Math.min(0.1, Math.max(0, time - last) / 1000) * 11);
+      last = time;
+      const next = { ...here.current };
+      // The short way round after a few turns.
+      next.yaw -= Math.round((next.yaw - goal.yaw) / (2 * Math.PI)) * 2 * Math.PI;
+      let there = true;
+      for (const key of ["yaw", "pitch", "zoom", "panX", "panY"] as const) {
+        const gap = goal[key] - next[key];
+        const close = Math.abs(gap) < (key.startsWith("pan") ? 0.3 : 0.0008);
+        next[key] = close ? goal[key] : next[key] + gap * share;
+        there &&= close;
+      }
+      here.current = there ? goal : next;
+      // In this frame, not the next one: the name cards and the scene move together.
+      flushSync(draw);
+      if (!there) frame = requestAnimationFrame(step);
+    };
+    if (here.current !== goal) frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [goal, atOnce]);
+  return here.current;
+}
+
 /** Past this many nodes, and on a stage this narrow, a name card has one line. */
 const SHORT_CARDS = 14;
 const NARROW = 34;
@@ -161,26 +214,36 @@ const NARROW = 34;
 function FabricStage({
   fabric,
   ha,
-  view,
+  goal,
+  flat,
+  without,
+  still,
   spare,
   chosen,
   onChoose,
   onView,
   onZoom,
+  onWithout,
 }: {
   fabric: Fabric;
   ha: ClusterStatus["ha"];
-  view: View;
+  goal: Turn;
+  flat: boolean;
+  without: boolean;
+  still: boolean;
   spare: boolean;
   chosen: string | null;
   onChoose: (id: string | null) => void;
-  onView: (change: (now: Omit<View, "flat">) => Omit<View, "flat">) => void;
+  onView: (change: (now: Turn) => Turn) => void;
   onZoom: (factor: number) => void;
+  onWithout: () => void;
 }) {
   const { ref, size } = useStage();
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const sides = useRef<Map<string, CardSide>>(new Map());
+  const calm = useReduced() || still;
+  const view: View = { ...useGlide(goal, dragging || calm), flat };
 
   // Only a node that joins, leaves, or changes its name or kind moves anything.
   const shape = fabric.nodes.map((node) => `${node.id} ${node.kind} ${node.name}`).join("\n");
@@ -189,22 +252,28 @@ function FabricStage({
 
   const drawn: Drawn[] = fabric.nodes.map((node) => {
     const spot = spots.get(node.id)!;
-    const base = node.kind === "master" || node.kind === "standby" ? DAIS : 0;
-    const faces = view.flat ? [] : boxFaces(camera, spot, SIZE[node.kind], base);
-    return { node, spot, base, faces, rect: view.flat ? markRect(camera, spot, node.kind) : bounds(faces.flatMap((face) => face.points)), depth: camera.depth({ x: spot.x, y: 0, z: spot.z }) };
+    const faces = flat ? [] : boxFaces(camera, spot, SIZE[node.kind], node.kind === "master" || node.kind === "standby" ? DAIS : 0);
+    return { node, faces, rect: flat ? markRect(camera, spot, node.kind) : bounds(faces.flat()), depth: camera.depth({ x: spot.x, y: 0, z: spot.z }) };
   });
-  const links = fabric.links
-    .filter((link) => spare || link.kind !== "spare" || link.id === chosen)
-    .flatMap((link) => {
-      const [from, to] = [fabric.nodes.find((node) => node.id === link.from), fabric.nodes.find((node) => node.id === link.to)];
-      if (!from || !to) return [];
-      return [{ link, look: linkLook(link, fabric, ha), curve: linkCurve(camera, { spot: spots.get(from.id)!, kind: from.kind }, { spot: spots.get(to.id)!, kind: to.kind }) }];
-    });
+  const links = useMemo(
+    () =>
+      fabric.links
+        .filter((link) => spare || link.kind !== "spare" || link.id === chosen)
+        .flatMap((link) => {
+          const [from, to] = [link.from, link.to].map((id) => fabric.nodes.find((node) => node.id === id));
+          if (!from || !to) return [];
+          return [{ link, look: linkLook(link, fabric, ha), arc: linkArc({ spot: spots.get(from.id)!, kind: from.kind }, { spot: spots.get(to.id)!, kind: to.kind }, flat) }];
+        }),
+    [fabric, ha, spare, chosen, spots, flat],
+  );
 
   // What belongs to the chosen node or connection stays bright, and the rest steps back.
   const mark = chosen ?? over;
   const markedLink = fabric.links.find((link) => link.id === mark);
-  const near = new Set<string>(mark ? [mark, ...(markedLink ? [markedLink.from, markedLink.to] : fabric.links.filter((link) => link.from === mark || link.to === mark).flatMap((link) => [link.id, link.from, link.to]))] : []);
+  const near = useMemo(
+    () => new Set<string>(mark ? [mark, ...(markedLink ? [markedLink.from, markedLink.to] : fabric.links.filter((link) => link.from === mark || link.to === mark).flatMap((link) => [link.id, link.from, link.to]))] : []),
+    [mark, markedLink, fabric],
+  );
   const faded = (id: string) => (chosen !== null && !near.has(id) ? " fabric-faded" : "");
 
   const narrow = size.width < NARROW * size.rem;
@@ -213,7 +282,7 @@ function FabricStage({
     const name = node.name.length * 0.54;
     const wide = clamp(Math.max(name, short ? 0 : node.note.length * 0.46) + 2.7, 5, narrow ? 8.5 : 14);
     const master = node.kind === "master" || node.kind === "standby";
-    return { id: node.id, device: rect, w: wide * size.rem, h: (short ? 1.85 : 2.95) * size.rem, prefer: master || (!view.flat && depth < 0) ? "above" : "below", rank: node.id === chosen ? 0 : master ? 1 : node.state !== "online" ? 2 : 3 };
+    return { id: node.id, device: rect, w: wide * size.rem, h: (short ? 1.85 : 2.95) * size.rem, prefer: master || (!flat && depth < 0) ? "above" : "below", rank: node.id === chosen ? 0 : master ? 1 : node.state !== "online" ? 2 : 3 };
   });
   const cards = placeCards(asks, size, sides.current);
   sides.current = new Map([...cards].map(([id, { side }]) => [id, side]));
@@ -221,22 +290,29 @@ function FabricStage({
   // Drag to turn, or to move the 2-D view; two fingers to zoom. A press that does not move chooses what is under it.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const press = useRef<{ x: number; y: number; target: string | null; moved: boolean } | null>(null);
+  /** How fast the last movement was, in pixels a millisecond, and when. */
+  const speed = useRef({ x: 0, y: 0, at: 0 });
   const apart = () => {
     const [a, b] = [...pointers.current.values()];
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
   };
   const first = homePitch(fabric.nodes.length, size);
-  const move = (dx: number, dy: number) => onView((now) => (view.flat ? { ...now, panX: now.panX + dx, panY: now.panY + dy } : { ...now, yaw: now.yaw - dx * 0.008, pitch: clamp(now.pitch + dy * 0.006, PITCH.min - first, PITCH.max - first) }));
-  const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const move = (dx: number, dy: number) => onView((now) => (flat ? { ...now, panX: now.panX + dx, panY: now.panY + dy } : { ...now, yaw: now.yaw - dx * 0.008, pitch: clamp(now.pitch + dy * 0.006, PITCH.min - first, PITCH.max - first) }));
+  const under = (event: ReactPointerEvent<HTMLDivElement>): string | null => {
+    if (flat) return (event.target as Element).closest("[data-id]")?.getAttribute("data-id") ?? null;
+    const edge = event.currentTarget.getBoundingClientRect();
+    return pickAt(camera, { x: event.clientX - edge.left, y: event.clientY - edge.top }, drawn.map(({ node, faces, depth }) => ({ id: node.id, faces, depth })), links.map(({ link, arc }) => ({ id: link.id, arc })));
+  };
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
-    if (pointers.current.size === 1) press.current = { x: event.clientX, y: event.clientY, target: (event.target as Element).closest("[data-id]")?.getAttribute("data-id") ?? null, moved: false };
+    if (pointers.current.size === 1) press.current = { x: event.clientX, y: event.clientY, target: under(event), moved: false };
     else if (press.current) press.current.moved = true;
   };
-  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const last = pointers.current.get(event.pointerId);
-    if (!last || !press.current) return;
+    if (!last || !press.current) return setOver(under(event));
     if (!press.current.moved && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) < 4) return;
     press.current.moved = true;
     setDragging(true);
@@ -246,11 +322,17 @@ function FabricStage({
       const now = apart();
       if (before > 0 && now > 0) onZoom(now / before);
     } else if (event.shiftKey) onView((now) => ({ ...now, panX: now.panX + event.clientX - last.x, panY: now.panY + event.clientY - last.y }));
-    else move(event.clientX - last.x, event.clientY - last.y);
+    else {
+      const [dx, dy, passed] = [event.clientX - last.x, event.clientY - last.y, Math.max(1, event.timeStamp - speed.current.at)];
+      speed.current = { x: dx / passed, y: dy / passed, at: event.timeStamp };
+      move(dx, dy);
+    }
   };
-  const onPointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(event.pointerId) || pointers.current.size > 0) return;
     if (press.current && !press.current.moved && event.type === "pointerup") onChoose(press.current.target);
+    // Let go while it still turns, and it comes to rest by itself.
+    if (press.current?.moved && !flat && !calm && event.timeStamp - speed.current.at < 60) move(clamp(speed.current.x, -2, 2) * 90, clamp(speed.current.y, -2, 2) * 90);
     press.current = null;
     setDragging(false);
   };
@@ -284,8 +366,21 @@ function FabricStage({
     act();
   };
 
-  const inside = size.width > 0;
-  const layers = [...drawn.map((each) => ({ depth: each.depth, draw: () => <Device key={each.node.id} drawn={each} camera={camera} state={`${faded(each.node.id)}${near.has(each.node.id) ? " fabric-near" : ""}`} chosen={each.node.id === chosen} onOver={setOver} /> })), ...links.map((each) => ({ depth: each.curve.depth, draw: () => <Wire key={each.link.id} {...each} unit={camera.unit} state={`${faded(each.link.id)}${near.has(each.link.id) ? " fabric-near" : ""}`} onOver={setOver} /> }))].sort((a, b) => a.depth - b.depth);
+  const stateOf = (id: string) => `${faded(id)}${near.has(id) ? " fabric-near" : ""}`;
+  const unit = Math.round(camera.unit / view.zoom);
+  // Kept once it is there, so that changing between the views takes no time.
+  const [three, setThree] = useState(!flat);
+  if (!flat && !three) setThree(true);
+  const picture = useMemo(
+    (): ScenePicture => ({
+      nodes: fabric.nodes.map((node) => ({ id: node.id, kind: node.kind, state: node.state, busy: node.jobs > 0, spot: spots.get(node.id)! })),
+      cables: links.map(({ link, look, arc }) => ({ id: link.id, copy: link.kind === "copy", tone: look.tone, moving: look.moving, arc })),
+      chosen,
+      near,
+      unit,
+    }),
+    [fabric, spots, links, chosen, near, unit],
+  );
 
   return (
     <div
@@ -293,30 +388,47 @@ function FabricStage({
       className={`fabric-stage${dragging ? " fabric-dragging" : ""}`}
       role="group"
       tabIndex={0}
-      aria-label={`The nodes and their connections, in ${view.flat ? "2-D" : "3-D"}. Use the arrow keys to ${view.flat ? "move" : "turn"} it, + and − to zoom, and 0 to reset it. Tab to a node and press Enter to see its details and connections beside the picture.`}
+      aria-label={`The nodes and their connections, in ${flat ? "2-D" : "3-D"}. Use the arrow keys to ${flat ? "move" : "turn"} it, + and − to zoom, and 0 to reset it. Tab to a node and press Enter to see its details and connections beside the picture.`}
       onKeyDown={onKeyDown}
     >
-      {inside ? (
+      {size.width > 0 ? (
         <>
-          <svg width={size.width} height={size.height} aria-hidden="true" focusable="false" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-            <defs>
-              <radialGradient id="fabric-floor">
-                <stop className="fabric-floor-in" offset="0" />
-                <stop className="fabric-floor-out" offset="1" />
-              </radialGradient>
-              <radialGradient id="fabric-under">
-                <stop className="fabric-under-in" offset="0.15" />
-                <stop className="fabric-under-out" offset="1" />
-              </radialGradient>
-              <linearGradient id="fabric-gloss" x1="0" y1="0" x2="0.35" y2="1">
-                <stop className="fabric-gloss-in" offset="0" />
-                <stop className="fabric-gloss-out" offset="0.6" />
-              </linearGradient>
-            </defs>
-            <Floor camera={camera} spots={spots} />
-            {links.map(({ link, curve }) => (view.flat ? null : <path key={link.id} className="fabric-wire-shadow" d={curve.shadow} strokeWidth={clamp(camera.unit * 0.1, 2, 9)} />))}
-            {layers.map(({ draw }) => draw())}
-          </svg>
+          <div className={`fabric-surface${over ? " fabric-surface-over" : ""}`} aria-hidden="true" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => setOver(null)}>
+            {three && !without ? <FabricCanvas shown={!flat} picture={picture} camera={camera} stage={size} moving={!calm} onWithout={onWithout} /> : null}
+            <svg width={size.width} height={size.height} focusable="false">
+              {flat ? (
+                <>
+                  <defs>
+                    <radialGradient id="fabric-floor">
+                      <stop className="fabric-floor-in" offset="0" />
+                      <stop className="fabric-floor-out" offset="1" />
+                    </radialGradient>
+                    <radialGradient id="fabric-under">
+                      <stop className="fabric-under-in" offset="0.15" />
+                      <stop className="fabric-under-out" offset="1" />
+                    </radialGradient>
+                    <linearGradient id="fabric-gloss" x1="0" y1="0" x2="0.35" y2="1">
+                      <stop className="fabric-gloss-in" offset="0" />
+                      <stop className="fabric-gloss-out" offset="0.6" />
+                    </linearGradient>
+                  </defs>
+                  <Floor camera={camera} spots={spots} />
+                  {links.map((each) => (
+                    <Wire key={each.link.id} {...each} camera={camera} state={stateOf(each.link.id)} />
+                  ))}
+                  {drawn.map(({ node, rect }) => (
+                    <Device key={node.id} node={node} rect={rect} state={stateOf(node.id)} chosen={node.id === chosen} />
+                  ))}
+                </>
+              ) : (
+                links.map(({ link, look, arc }) => (
+                  <g key={link.id} className={`fabric-tone-${look.tone}${stateOf(link.id)}`}>
+                    <Sign tone={look.tone} at={camera.at(alongArc(arc, 0.5))} />
+                  </g>
+                ))
+              )}
+            </svg>
+          </div>
           <ul className="fabric-cards" aria-label="Nodes in the picture">
             {drawn.map(({ node, rect }) => {
               const card = cards.get(node.id);
@@ -346,7 +458,8 @@ function FabricStage({
             })}
           </ul>
           <p className="fabric-hint small muted">
-            {view.flat ? "Drag to move" : "Drag to turn"}
+            {without ? "This browser cannot draw the 3-D view. " : ""}
+            {flat ? "Drag to move" : "Drag to turn"}
             {narrow ? ", pinch to zoom." : ". Ctrl or ⌘ and scroll, or pinch, to zoom."}
           </p>
         </>
@@ -355,88 +468,95 @@ function FabricStage({
   );
 }
 
+/** The 3-D view: a canvas that three.js draws on. Its file is loaded when this shows for the first time. */
+function FabricCanvas({ shown, picture, camera, stage, moving, onWithout }: { shown: boolean; picture: ScenePicture; camera: Camera; stage: Stage; moving: boolean; onWithout: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [scene, setScene] = useState<FabricScene | null>(null);
+  /** The browser can take the drawing back, after sleep for one. Then it starts again on a new canvas, twice at most. */
+  const [attempt, setAttempt] = useState(0);
+  const fail = useRef(onWithout);
+  fail.current = onWithout;
+  useEffect(() => {
+    if (attempt > 2) return fail.current();
+    let made: FabricScene | null = null;
+    let gone = false;
+    import("../lib/fabricScene")
+      .then(({ mountFabric }) => {
+        if (gone || !canvas.current) return;
+        made = mountFabric(canvas.current, () => setAttempt((now) => now + 1));
+        setScene(made);
+      })
+      .catch(() => (gone ? undefined : fail.current()));
+    return () => {
+      gone = true;
+      setScene(null);
+      made?.dispose();
+    };
+  }, [attempt]);
+  useLayoutEffect(() => (shown ? scene?.look(camera, stage) : undefined));
+  useLayoutEffect(() => (shown ? scene?.set(picture) : undefined), [scene, shown, picture]);
+  useEffect(() => scene?.move(moving && shown), [scene, shown, moving]);
+  return <canvas key={attempt} ref={canvas} className={`fabric-canvas${scene && shown ? " fabric-canvas-ready" : ""}`} />;
+}
+
 const SPOKES = 24;
 
-/** The floor: rings and spokes that show which way it is turned, and the dais the masters stand on. */
+/** The floor of the 2-D view: rings and spokes around the masters. */
 function Floor({ camera, spots }: { camera: Camera; spots: Map<string, Spot> }) {
   const reach = Math.max(3.4, ...[...spots.values()].map((spot) => Math.hypot(spot.x, spot.z))) + 1.7;
-  const rings = Array.from({ length: Math.max(3, Math.round(reach / 1.7)) }, (_, at, all = Math.max(3, Math.round(reach / 1.7))) => (reach * (at + 1)) / all);
+  const count = Math.max(3, Math.round(reach / 1.7));
   const middle = { x: 0, z: 0 };
   return (
     <g className="fabric-ground">
       <path className="fabric-floor" d={floorRing(camera, middle, reach)} />
       {Array.from({ length: SPOKES }, (_, at) => {
         const angle = (at / SPOKES) * 2 * Math.PI;
-        const [a, b] = [reach * 0.18, reach].map((far) => camera.at({ x: Math.sin(angle) * far, y: 0, z: Math.cos(angle) * far })) as [{ x: number; y: number }, { x: number; y: number }];
+        const [a, b] = [reach * 0.18, reach].map((far) => camera.at({ x: Math.sin(angle) * far, y: 0, z: Math.cos(angle) * far })) as [Point, Point];
         return <line key={at} className="fabric-spoke" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
       })}
-      {rings.map((radius, at) => (
-        <path key={radius} className="fabric-ring" d={floorRing(camera, middle, radius)} opacity={1 - (at / rings.length) * 0.65} />
+      {Array.from({ length: count }, (_, at) => (
+        <path key={at} className="fabric-ring" d={floorRing(camera, middle, (reach * (at + 1)) / count)} opacity={1 - (at / count) * 0.65} />
       ))}
     </g>
   );
 }
 
-/** One node: what it stands on, its box, and what says how it is. */
-function Device({ drawn, camera, state, chosen, onOver }: { drawn: Drawn; camera: Camera; state: string; chosen: boolean; onOver: (id: string | null) => void }) {
-  const { node, spot, base, faces, rect } = drawn;
-  const box = SIZE[node.kind];
-  const radius = Math.hypot(box.w, box.d) / 2;
-  const master = node.kind === "master" || node.kind === "standby";
-  const live = node.state === "online" ? " fabric-live" : "";
-  const busy = node.state === "online" && node.jobs > 0;
-  const { flat } = camera;
-  const ring = (far: number, className: string, from?: number, to?: number) => <path key={`${className}${from ?? ""}`} className={className} d={floorRing(camera, spot, far, 0, from, to)} />;
-  const scale = rect.w / (box.w * 100);
+/** One node in the 2-D view: its front, and what says how it is. */
+function Device({ node, rect, state, chosen }: { node: FabricNode; rect: Rect; state: string; chosen: boolean }) {
+  const [w, h] = [SIZE[node.kind].w * 100, SIZE[node.kind].h * 100];
   return (
-    <g className={`fabric-device fabric-${node.kind} fabric-is-${STATE_CLASS[node.state]}${live}${state}`} data-id={node.id} onPointerEnter={() => onOver(node.id)} onPointerLeave={() => onOver(null)}>
-      {flat ? null : <path className="fabric-under" d={floorRing(camera, spot, radius * 1.75)} />}
-      {busy && !flat ? [ring(radius * 1.35, "fabric-ripple fabric-ripple-0"), ring(radius * 1.75, "fabric-ripple fabric-ripple-1")] : null}
-      {master && !flat
-        ? [0, 0.045, 0.09, base].map((y, at, all) => <path key={y} className={at === all.length - 1 ? "fabric-dais" : "fabric-dais-side"} d={floorRing(camera, spot, radius * DAIS_REACH, y)} />)
-        : null}
-      {node.state === "online" || node.state === "unknown" || flat ? null : ring(radius * 1.2, "fabric-alarm")}
-      {chosen && !flat ? [0, 1, 2].map((part) => ring(radius * (master ? 1.55 : 1.42), "fabric-chosen", (part * 2 * Math.PI) / 3 + 0.2, (part * 2 * Math.PI) / 3 + 1.75)) : null}
-      {flat ? (
-        <g transform={`translate(${rect.x} ${rect.y}) scale(${scale})`}>
-          <ellipse className="fabric-under" cx={box.w * 50} cy={box.h * 100 + 3} rx={box.w * 62} ry={13} />
-          {chosen || node.state === "offline" || node.state === "version" || node.state === "away" ? <rect className={chosen ? "fabric-chosen" : "fabric-alarm"} x={-10} y={-10} width={box.w * 100 + 20} height={box.h * 100 + 20} rx={18} /> : null}
-          <rect className="fabric-face fabric-face-front" width={box.w * 100} height={box.h * 100} rx={9} />
-          <FrontArt kind={node.kind} />
-          <rect className="fabric-gloss" width={box.w * 100} height={box.h * 100} rx={9} />
-        </g>
-      ) : (
-        faces.map((face) => (
-          <g key={face.name}>
-            <polygon className={`fabric-face fabric-face-${face.name}`} points={polygon(face.points)} />
-            <g transform={face.matrix}>
-              <FaceArt kind={node.kind} side={face.name} width={face.width} height={face.height} />
-            </g>
-            <polygon className="fabric-gloss" points={polygon(face.points)} />
-          </g>
-        ))
-      )}
+    <g className={`fabric-device fabric-${node.kind} fabric-is-${STATE_CLASS[node.state]}${node.state === "online" ? " fabric-live" : ""}${state}`} data-id={node.id} transform={`translate(${rect.x} ${rect.y}) scale(${rect.w / w})`}>
+      <ellipse className="fabric-under" cx={w / 2} cy={h + 3} rx={w * 0.62} ry={13} />
+      {chosen || node.state === "offline" || node.state === "version" || node.state === "away" ? <rect className={chosen ? "fabric-chosen" : "fabric-alarm"} x={-10} y={-10} width={w + 20} height={h + 20} rx={18} /> : null}
+      <rect className="fabric-face-front" width={w} height={h} rx={9} />
+      <FrontArt kind={node.kind} />
+      <rect className="fabric-gloss" width={w} height={h} rx={9} />
     </g>
   );
 }
 
-/** One connection. Broken, ready, and unknown differ in their line and their sign as well as their color. */
-function Wire({ link, look, curve, unit, state, onOver }: { link: FabricLink; look: LinkLook; curve: Curve; unit: number; state: string; onOver: (id: string | null) => void }) {
-  const width = clamp(unit * (look.tone === "spare" || look.tone === "unknown" ? 0.04 : link.kind === "copy" ? 0.085 : 0.062), 1.6, 8);
-  const sign = look.tone === "down" || look.tone === "warn" || look.tone === "unknown";
+/** What says that a connection is broken, has a problem, or is not known, beside its color and its line. */
+function Sign({ tone, at }: { tone: LinkLook["tone"]; at: Point }) {
+  if (tone !== "down" && tone !== "warn" && tone !== "unknown") return null;
   return (
-    <g className={`fabric-wire fabric-tone-${look.tone}${state}`} data-id={link.id} onPointerEnter={() => onOver(link.id)} onPointerLeave={() => onOver(null)}>
-      <path className="fabric-wire-halo" d={curve.path} strokeWidth={width + 5} />
-      <path className="fabric-wire-line" d={curve.path} strokeWidth={width} />
-      {look.tone === "work" || look.tone === "copy" ? <path className="fabric-wire-shine" d={curve.path} strokeWidth={width * 0.3} transform={`translate(0 ${-width * 0.2})`} /> : null}
-      {look.moving ? <path className={`fabric-flow fabric-flow-${look.moving}`} d={curve.path} strokeWidth={width * 0.72} pathLength={100} /> : null}
-      <path className="fabric-wire-hit" d={curve.path} />
-      {sign ? (
-        <g className="fabric-sign" transform={`translate(${curve.middle.x} ${curve.middle.y})`}>
-          <circle r={9} />
-          <path d={look.tone === "down" ? "M-3.4-3.4L3.4 3.4M3.4-3.4L-3.4 3.4" : look.tone === "warn" ? "M0-4.4V1M0 4.2V4.3" : "M-2.6-2.2C-2.6-5.6 2.8-5.4 2.6-2.2C2.5-.4 0-.3 0 1.500M0 4.4V4.500"} />
-        </g>
-      ) : null}
+    <g className="fabric-sign" transform={`translate(${at.x} ${at.y})`}>
+      <circle r={9} />
+      <path d={tone === "down" ? "M-3.4-3.4L3.4 3.4M3.4-3.4L-3.4 3.4" : tone === "warn" ? "M0-4.4V1M0 4.2V4.3" : "M-2.6-2.2C-2.6-5.6 2.8-5.4 2.6-2.2C2.5-.4 0-.3 0 1.500M0 4.4V4.500"} />
+    </g>
+  );
+}
+
+/** One connection in the 2-D view. */
+function Wire({ link, look, arc, camera, state }: { link: FabricLink; look: LinkLook; arc: Arc; camera: Camera; state: string }) {
+  const width = clamp(camera.unit * (look.tone === "spare" || look.tone === "unknown" ? 0.04 : link.kind === "copy" ? 0.085 : 0.062), 1.6, 8);
+  const path = arcPath(camera, arc);
+  return (
+    <g className={`fabric-wire fabric-tone-${look.tone}${state}`} data-id={link.id}>
+      <path className="fabric-wire-halo" d={path} strokeWidth={width + 5} />
+      <path className="fabric-wire-line" d={path} strokeWidth={width} />
+      {look.moving ? <path className={`fabric-flow fabric-flow-${look.moving}`} d={path} strokeWidth={width * 0.72} pathLength={100} /> : null}
+      <path className="fabric-wire-hit" d={path} />
+      <Sign tone={look.tone} at={camera.at(alongArc(arc, 0.5))} />
     </g>
   );
 }
