@@ -42,6 +42,8 @@ export function watch(page: Page): Watch {
   page.on("console", (message) => {
     if (message.type() !== "error" && message.type() !== "warning") return;
     if (/^Failed to load resource: the server responded with a status of 4\d\d/.test(message.text())) return;
+    // Chromium itself reads the 3-D picture back when the computer has no graphics card, and says that this is slow.
+    if (/^\[\.WebGL-\w+\]GL Driver Message \(OpenGL, Performance, [^)]*\): GPU stall due to ReadPixels/.test(message.text())) return;
     result.problems.push(`console.${message.type()} on ${where()}: ${message.text()}`);
   });
   page.on("response", async (response) => {

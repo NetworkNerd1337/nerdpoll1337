@@ -337,6 +337,8 @@ Each node is drawn as what it is: a master as a server tower, a slave as a small
 - **See more:** choose a node or a connection. Its state, address, version, and how fast it answers show beside the picture, and the rest steps back.
 - **What it shows:** **Paths to the HA master** and **Movement** turn those on and off. The browser remembers both, and the view.
 
+The 3-D view needs WebGL, which every current browser has. When a browser has it turned off, the 2-D view shows instead and says so. On a computer without a graphics card, such as many virtual machines, the lights in the 3-D view stand still, so that the page stays quick.
+
 What is wrong is also listed in words beside the picture.
 
 ### The page of a node

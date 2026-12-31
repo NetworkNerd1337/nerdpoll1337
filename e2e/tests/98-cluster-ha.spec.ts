@@ -153,11 +153,22 @@ test("L28 the picture of the cluster shows each node and connection, turns and z
   await expect(panel).toContainText("branch-poller reaches poller2, and works for it after a takeover.");
   await panel.getByRole("button", { name: "Back to the overview" }).click();
 
-  const face = page.locator(".fabric-device").first().locator(".fabric-face").first();
+  await expect(page.locator(".fabric-canvas-ready")).toBeVisible();
+  // The name cards go with the devices. The view glides, so wait until it rests.
+  const places = () => page.locator(".fabric-cards li").evaluateAll((items) => items.map((item) => item.getAttribute("style")).join());
+  const rested = async () => {
+    let last = "";
+    await expect.poll(async () => {
+      const [before, now] = [last, await places()];
+      last = now;
+      return before === now;
+    }).toBe(true);
+    return last;
+  };
   const moved = async (act: () => Promise<unknown>) => {
-    const before = await face.getAttribute("points");
+    const before = await rested();
     await act();
-    await expect.poll(() => face.getAttribute("points")).not.toBe(before);
+    await expect.poll(places).not.toBe(before);
   };
   await moved(() => picture.getByRole("button", { name: "Zoom in" }).click());
   await moved(() => picture.getByRole("button", { name: "Reset view" }).click());
@@ -173,7 +184,13 @@ test("L28 the picture of the cluster shows each node and connection, turns and z
     await stage.focus();
     await page.keyboard.press("ArrowLeft");
   });
-  await picture.getByRole("button", { name: "Reset view" }).click();
+  await moved(() => picture.getByRole("button", { name: "Reset view" }).click());
+  await rested();
+  // The device itself is over its name, which is below it.
+  const name = (await card("branch-poller").boundingBox())!;
+  await page.mouse.click(name.x + name.width / 2, name.y - 40);
+  await expect(card("branch-poller")).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Back to the overview" }).click();
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -192,6 +209,18 @@ test("L28 the picture of the cluster shows each node and connection, turns and z
   await page.reload();
   await expect(picture.getByRole("button", { name: "2-D view" })).toHaveAttribute("aria-pressed", "true");
   await picture.getByRole("button", { name: "3-D view" }).click();
+
+  const plain = await page.context().newPage();
+  await plain.addInitScript(() => {
+    const own = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...more: unknown[]) {
+      return kind.startsWith("webgl") ? null : Reflect.apply(own, this, [kind, ...more]);
+    } as typeof own;
+  });
+  await plain.goto("/cluster");
+  await expect(plain.locator(".fabric")).toContainText("This browser cannot draw the 3-D view.");
+  await expect(plain.getByRole("button", { name: "2-D view" })).toHaveAttribute("aria-pressed", "true");
+  await plain.close();
 
   await two.page.goto("/cluster");
   await expect(two.page.locator(".fabric")).toContainText("branch-poller");

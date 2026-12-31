@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { bounds, boxFaces, cameraFor, DAIS, fabricOf, HOME, linkCurve, linkLook, markRect, overlap, placeCards, placeNodes, SIZE, troubles, type CardAsk, type FabricKind, type Stage } from "../src/lib/fabric";
+import { PerspectiveCamera, Vector3 } from "three";
+import { alongArc, bounds, boxFaces, cameraFor, DAIS, DAIS_REACH, fabricOf, HOME, linkArc, linkLook, markRect, overlap, pickAt, placeCards, placeNodes, SIZE, troubles, type CardAsk, type FabricKind, type Stage } from "../src/lib/fabric";
+import { modelOf } from "../src/lib/fabricDevices";
+import { aim } from "../src/lib/fabricScene";
+import sceneSource from "../src/lib/fabricScene.ts?raw";
 import { comparisonText, eventText } from "../src/lib/cluster";
 import type { ClusterLink, ClusterNode, ClusterStatus } from "../src/lib/types";
 import stylesheet from "../src/index.css?raw";
@@ -47,7 +51,7 @@ describe("the picture of the cluster (#315)", () => {
       const { nodes } = fabricOf(status([...masters, ...slaves(count)], []));
       const spots = placeNodes(nodes);
       const camera = cameraFor(nodes, spots, stage, { ...HOME, flat, yaw });
-      const devices = nodes.map(({ id, kind }) => (flat ? markRect(camera, spots.get(id)!, kind) : bounds(boxFaces(camera, spots.get(id)!, SIZE[kind], kind === "master" || kind === "standby" ? DAIS : 0).flatMap((face) => face.points))));
+      const devices = nodes.map(({ id, kind }) => (flat ? markRect(camera, spots.get(id)!, kind) : bounds(boxFaces(camera, spots.get(id)!, SIZE[kind], kind === "master" || kind === "standby" ? DAIS : 0).flat())));
       const what = `${count} slaves, ${stage.width} wide, ${flat ? "2-D" : `3-D at ${yaw}`}`;
       if (yaw === 0) for (const box of devices) expect(box.x >= 0 && box.y >= 0 && box.x + box.w <= stage.width && box.y + box.h <= stage.height, what).toBe(true);
       const asks = nodes.map(({ id }, at): CardAsk => ({ id, device: devices[at]!, w: 120, h: count > 8 ? 30 : 47, prefer: "below", rank: at }));
@@ -60,16 +64,62 @@ describe("the picture of the cluster (#315)", () => {
     }
   });
 
-  it("shows at most three sides of a device, always its top, and draws connections with real numbers", () => {
-    const { nodes } = fabricOf(status([...masters, ...slaves(2)], []));
-    const spots = placeNodes(nodes);
+  const { nodes: some } = fabricOf(status([...masters, ...slaves(2)], []));
+  const spots = placeNodes(some);
+  const [wide] = stages as [Stage];
+
+  it("sees at most three sides of a device, and draws connections with real numbers", () => {
     for (let turn = 0; turn < 12; turn += 1) {
-      const camera = cameraFor(nodes, spots, stages[0]!, { ...HOME, flat: false, yaw: (turn * Math.PI) / 6 });
-      const names = boxFaces(camera, spots.get("branch1")!, SIZE.slave).map((face) => face.name);
-      expect(names).toContain("top");
-      expect(names.length).toBeLessThanOrEqual(3);
-      const { path, shadow } = linkCurve(camera, { spot: spots.get("branch1")!, kind: "slave" }, { spot: spots.get("poller1")!, kind: "master" });
-      expect(`${path}${shadow}`).not.toMatch(/NaN|Infinity/);
+      const camera = cameraFor(some, spots, wide, { ...HOME, flat: false, yaw: (turn * Math.PI) / 6 });
+      const sides = boxFaces(camera, spots.get("branch1")!, SIZE.slave);
+      expect(sides.length).toBeGreaterThan(1);
+      expect(sides.length).toBeLessThanOrEqual(3);
+    }
+    for (const flat of [false, true]) {
+      const arc = linkArc({ spot: spots.get("branch1")!, kind: "slave" }, { spot: spots.get("poller1")!, kind: "master" }, flat);
+      expect(alongArc(arc, 0)).toEqual(arc.from);
+      expect(alongArc(arc, 1)).toEqual(arc.to);
+      expect(Object.values(alongArc(arc, 0.5)).every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("three.js sees every point where the name cards and the pointer expect it (#321)", () => {
+    for (const stage of stages) for (const change of [{}, { yaw: 1.1, pitch: 0.2 }, { zoom: 2.2, panX: 80, panY: -40, yaw: -2 }]) {
+      const camera = cameraFor(some, spots, stage, { ...HOME, flat: false, ...change });
+      const eye = new PerspectiveCamera();
+      aim(eye, camera, stage);
+      eye.updateMatrixWorld();
+      for (const point of [{ x: 0, y: 0, z: 0 }, { x: 3, y: 1.4, z: -2 }, { x: -4, y: 0.3, z: 4 }]) {
+        const seen = new Vector3(point.x, point.y, point.z).project(eye);
+        const drawn = camera.at(point);
+        expect(((seen.x + 1) / 2) * stage.width).toBeCloseTo(drawn.x, 1);
+        expect(((1 - seen.y) / 2) * stage.height).toBeCloseTo(drawn.y, 1);
+      }
+    }
+  });
+
+  it("finds the nearest device under the pointer, then a cable beside it, then nothing", () => {
+    const camera = cameraFor(some, spots, wide, { ...HOME, flat: false });
+    const devices = some.map(({ id, kind }) => ({ id, faces: boxFaces(camera, spots.get(id)!, SIZE[kind]), depth: camera.depth({ ...spots.get(id)!, y: 0 }) }));
+    const arc = linkArc({ spot: spots.get("branch1")!, kind: "slave" }, { spot: spots.get("poller1")!, kind: "master" }, false);
+    const pick = (point: { x: number; y: number }) => pickAt(camera, point, devices, [{ id: "cable", arc }]);
+    for (const { id, kind } of some) expect(pick(camera.at({ ...spots.get(id)!, y: SIZE[kind].h / 2 }))).toBe(id);
+    const beside = camera.at(alongArc(arc, 0.4));
+    expect(pick({ x: beside.x + 3, y: beside.y })).toBe("cable");
+    expect(pick({ x: 2, y: 2 })).toBeNull();
+    // One in front of another gets the press.
+    expect(pickAt(camera, camera.at({ x: 0, y: 0.5, z: 0 }), [{ id: "behind", faces: boxFaces(camera, { x: 0, z: 0 }, SIZE.master), depth: 0 }, { id: "front", faces: boxFaces(camera, { x: 0, z: 0 }, SIZE.master), depth: 1 }], [])).toBe("front");
+  });
+
+  it("models each device within the room it is given", () => {
+    for (const kind of ["master", "standby", "slave", "agent"] as FabricKind[]) {
+      const at = modelOf(kind).getAttribute("position").array;
+      const reach = (axis: number, pick: (...values: number[]) => number) => Array.from({ length: at.length / 3 }, (_, index) => at[index * 3 + axis]!).reduce((a, b) => pick(a, b));
+      const raised = kind === "master" || kind === "standby";
+      const side = raised ? (Math.hypot(SIZE[kind].w, SIZE[kind].d) / 2) * DAIS_REACH : SIZE[kind].w / 2;
+      expect(reach(1, Math.min), kind).toBeGreaterThan(-0.001);
+      expect(reach(1, Math.max), kind).toBeLessThan(SIZE[kind].h + (raised ? DAIS : 0) + 0.03);
+      expect(Math.max(reach(0, Math.max), -reach(0, Math.min)), kind).toBeLessThan(side + 0.05);
     }
   });
 });
@@ -90,6 +140,15 @@ describe("contrast of the picture, in both themes", () => {
       for (const drawn of ["fabric-master", "fabric-standby", "fabric-slave", "fabric-agent", "danger", "warn"]) expect(contrast(color(drawn), color(ground)), `${drawn} on ${ground}`).toBeGreaterThan(3);
       for (const words of ["ink", "ink-soft"]) expect(contrast(color(words), color(ground)), `${words} on ${ground}`).toBeGreaterThan(4.5);
     }
+  });
+});
+
+describe("the scene's colors", () => {
+  it("are all in both themes, as the six digits it can mix", () => {
+    const names = [...sceneSource.matchAll(/read\("([a-z-]+)"\)/g)].map((match) => match[1]!).filter((name) => name !== "fabric-body");
+    expect(names.length).toBeGreaterThan(12);
+    const themes = [...stylesheet.matchAll(/^(?::root|html\[data-theme="dark"\]) \{([^}]*)\}/gm)].map((match) => match[1]!);
+    for (const theme of themes.slice(0, 2)) for (const name of names) expect(theme, name).toMatch(new RegExp(`--${name}: #[0-9a-f]{6};`));
   });
 });
 
