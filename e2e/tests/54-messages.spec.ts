@@ -57,7 +57,7 @@ test("D58 device messages are off until an administrator opens the ports, and on
 });
 
 test("D59 a device that says its link changed is scanned again alone", async ({ page }) => {
-  await page.goto("/networks");
+  await page.goto("/networks?size=100");
   await page.locator("tr", { hasText: "Messages" }).getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Read a device again when it says that something changed").check();
   await page.getByRole("button", { name: "Save network" }).click();
