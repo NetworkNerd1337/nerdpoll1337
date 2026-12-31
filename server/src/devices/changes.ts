@@ -31,6 +31,7 @@ export type ChangeKind =
   | "hybrid_link_lost"
   | "peer_up"
   | "peer_down"
+  | "redundancy_changed"
   | "crypto_endpoint_new"
   | "crypto_endpoint_gone"
   | "crypto_certificate_changed"
@@ -63,6 +64,7 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "hybrid_link_lost",
   "peer_up",
   "peer_down",
+  "redundancy_changed",
   "crypto_endpoint_new",
   "crypto_endpoint_gone",
   "crypto_certificate_changed",
@@ -103,6 +105,8 @@ export type NetworkState = {
   links: Map<string, LinkFacts>;
   /** By device id, protocol, VRF, and the peer's address or router ID. */
   peers: Map<string, { deviceId: number; text: string; up: boolean }>;
+  /** Each device's place in its gateway groups and firewall pair (#296), by device id, kind, interface, and group. Absent in a state taken before there was any. */
+  redundancy?: Map<string, { deviceId: number; text: string; role: string; state: string; unit: string }>;
   /** Each device's hardware (#132), by device id and componentKeys. Absent in a state taken before there was any. */
   components?: Map<string, { deviceId: number; label: string; model: string; serial: string; chassis: boolean }>;
   /** Each device's newest configuration backup (#134), by device id. Absent in a state taken before there was any. */
@@ -251,6 +255,18 @@ export function diffStates(
   for (const [key, was] of before.peers) {
     if (known(was.deviceId) && was.up && !after.peers.has(key)) push("peer_down", was.deviceId, was.text, "up", "gone");
   }
+
+  // A failover (#296): a device that carried the traffic no longer does, or the other way round. A firewall pair whose
+  // units swap their addresses answers at the same address in the same role, as the other unit. A member that waits in
+  // neither role, such as a third HSRP router, changes nothing by passing from one waiting state to another.
+  for (const [key, now] of after.redundancy ?? new Map()) {
+    const was = before.redundancy?.get(key);
+    if (!was || !known(now.deviceId)) continue;
+    const swapped = was.unit !== "" && now.unit !== "" && was.unit !== now.unit;
+    if (was.role === now.role && !swapped) continue;
+    const words = (item: { state: string; unit: string }) => `${item.state}${swapped ? ` (${item.unit} unit)` : ""}`;
+    push("redundancy_changed", now.deviceId, now.text, words(was), words(now));
+  }
   return events;
 }
 
@@ -278,6 +294,7 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   hybrid_link_lost: ["hybrid link lost", "hybrid links lost"],
   peer_up: ["routing peer up", "routing peers up"],
   peer_down: ["routing peer down", "routing peers down"],
+  redundancy_changed: ["redundancy role changed", "redundancy roles changed"],
   crypto_endpoint_new: ["new crypto endpoint", "new crypto endpoints"],
   crypto_endpoint_gone: ["crypto endpoint gone", "crypto endpoints gone"],
   crypto_certificate_changed: ["certificate changed", "certificates changed"],
@@ -354,6 +371,8 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return `routing peer ${subject} up`;
     case "peer_down":
       return after === "gone" ? `routing peer ${subject} down: no longer reported` : `routing peer ${subject} down`;
+    case "redundancy_changed":
+      return `${subject}: ${before} → ${after}`;
     case "crypto_endpoint_new":
       return `new endpoint ${subject}${after ? `: ${after}` : ""}`;
     case "crypto_endpoint_gone":

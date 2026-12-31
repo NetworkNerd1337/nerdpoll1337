@@ -56,6 +56,8 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Where to see stale devices](#where-to-see-stale-devices)
 - [What NerdPoll reads](#what-nerdpoll-reads)
   - [Hardware](#hardware)
+  - [Access points](#access-points)
+  - [Redundancy](#redundancy)
   - [Links](#links)
   - [Port-channels](#port-channels)
   - [VRFs](#vrfs)
@@ -83,11 +85,14 @@ NerdPoll only reads. Give it accounts that can only read.
 | --- | --- |
 | The device, its interfaces, addresses, neighbors, and hardware (the minimum) | The system group, IF-MIB, IP-MIB, LLDP-MIB, CISCO-CDP-MIB (on Cisco), and ENTITY-MIB |
 | Port-channel members | IEEE8023-LAG-MIB |
-| VRFs | MPLS-L3VPN-STD-MIB |
+| VRFs | MPLS-L3VPN-STD-MIB. On Cisco, also CISCO-VRF-MIB, or the older MPLS-VPN-MIB (`1.3.6.1.3.118`). |
 | VLANs | BRIDGE-MIB and Q-BRIDGE-MIB. On Cisco Catalyst, also CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB. |
 | Model, version, and serial number of devices that keep them elsewhere: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) | Your vendor's MIB, listed there |
 | **ARP** (optional), to find a neighbor that reports no management address by its MAC | IP-MIB `ipNetToMediaTable` |
+| Access points, on a wireless controller: see [Access points](#access-points) | Your controller's MIB, listed there |
+| Gateways that share an address, and firewall pairs: see [Redundancy](#redundancy) | CISCO-HSRP-MIB (on Cisco), VRRP-MIB, and VRRPV3-MIB. On a firewall, your vendor's MIB, listed there. |
 | **OSPF and BGP** (optional), for routing neighbors and routed links | OSPF-MIB and BGP4-MIB |
+| **EIGRP and IS-IS** (optional), for the same | CISCO-EIGRP-MIB and ISIS-MIB. On Cisco, also CISCO-IETF-ISIS-MIB. |
 | OSPFv3 and IPv6 BGP sessions: see [IPv6 routing peers](#ipv6-routing-peers) | OSPFV3-MIB and your vendor's BGP MIB: CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, or ARISTA-BGP4V2-MIB |
 
 A device need not have every MIB. NerdPoll reads what is there.
@@ -402,11 +407,12 @@ Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. Ner
 
 ### Neighbor crawl
 
-**Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope** adds addresses to the scan as polled devices report them. NerdPoll follows:
+**Also poll CDP, LLDP, and routing (OSPF, BGP, EIGRP, IS-IS) neighbors whose address is inside the crawl scope** adds addresses to the scan as polled devices report them. NerdPoll follows:
 
 - A CDP or LLDP neighbor's management address.
 - An OSPF neighbor in the Full or 2-Way state.
 - An established BGP peer.
+- An EIGRP neighbor, and an IS-IS neighbor that is up and gives its address.
 
 Two fields limit how far it goes:
 
@@ -693,7 +699,8 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 | Hardware | A module, power supply, fan, or optic added, removed, or replaced by one with another serial number. See [Hardware](#hardware). |
 | Interfaces | Added, removed, up or down (operational status), and their IPv4 and IPv6 addresses. |
 | Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
-| Routing peers | OSPF and BGP, in any VRF: up, down, and no longer reported. |
+| Routing peers | OSPF, BGP, EIGRP, and IS-IS, in any VRF: up, down, and no longer reported. |
+| Redundancy | A device that became active or standby in a gateway group or a firewall pair. See [Redundancy](#redundancy). |
 | Configuration | A new [configuration backup](#configuration-backups), with how many lines were added and removed. |
 | Cryptography | From [crypto scans](crypto.md#what-changed): an endpoint new or gone, and a certificate changed. |
 | Plans | From the checks against NerdGram's [cable maps](nerdgram.md#cabling-checked-against-neighbors) and [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use): a difference found, and a difference cleared. |
@@ -795,7 +802,7 @@ For each device that answers SNMP:
 | Name, description, uptime, contact, location, sysObjectID, services | SNMPv2-MIB system group |
 | Interfaces: name, alias, type, MTU, speed, admin and operational status, MAC | IF-MIB `ifTable` and `ifXTable` |
 | Port-channel (LAG) members | IEEE8023-LAG-MIB `dot3adAggPortAttachedAggID`, then IF-MIB `ifStackTable` for ports stacked under a port-channel |
-| The VRF of each interface | MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable` |
+| The VRF of each interface | MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable`, else Cisco's own MIBs. See [Where VRFs come from](#where-vrfs-come-from). |
 | VLANs and each switch port's VLANs | Q-BRIDGE-MIB, else Cisco's VLAN MIBs. See [the VLAN tables](#vlan-tables-read-over-snmp). |
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
@@ -803,7 +810,11 @@ For each device that answers SNMP:
 | ARP table, when the crawl or endpoint collection is on | IP-MIB `ipNetToMediaTable` |
 | Forwarding table, when endpoint collection is on | Q-BRIDGE-MIB `dot1qTpFdbTable`, else BRIDGE-MIB `dot1dTpFdbTable`, through `dot1dBasePortIfIndex`. See [Endpoints](#endpoints). |
 | OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
-| BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and the vendor's table for IPv6 sessions: see [IPv6 routing peers](#ipv6-routing-peers) (the default routing table only) |
+| BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and the vendor's table for IPv6 sessions: see [IPv6 routing peers](#ipv6-routing-peers) (the default routing table only). On Cisco, also CISCO-BGP4-MIB `cbgpPeer3Table`, for sessions in every VRF |
+| EIGRP neighbors, on Cisco | CISCO-EIGRP-MIB `cEigrpPeerTable`, with the VRF of each |
+| IS-IS neighbors | ISIS-MIB (RFC 4444) `isisISAdjTable`, else CISCO-IETF-ISIS-MIB on Cisco |
+| The access points of a wireless controller | The controller's own MIB: see [Access points](#access-points) |
+| Gateway groups and firewall pairs | See [Redundancy](#redundancy) |
 | The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |
 | Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum`. When they are empty, the vendor's own MIB: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) |
 | Hardware | ENTITY-MIB `entPhysicalTable`: see [Hardware](#hardware) |
@@ -839,6 +850,67 @@ Each scan walks the whole ENTITY-MIB `entPhysicalTable` (RFC 6933) of a device t
 - The [topology document](api.md#topology)'s `components`.
 - [NetBox inventory items](integrations.md#what-nerdpoll-writes).
 
+### Access points
+
+An access point behind a wireless controller usually answers no SNMP itself. The controller knows it, so NerdPoll asks the controller.
+
+| Controller | What is read |
+| --- | --- |
+| Cisco AireOS, Catalyst 9800, and Catalyst switches with a controller in them | AIRESPACE-WIRELESS-MIB `bsnAPTable` (`1.3.6.1.4.1.14179.2.2.1`) |
+| Aruba mobility controllers | WLSX-WLAN-MIB `wlsxWlanAPTable` (`1.3.6.1.4.1.14823.2.2.1.5.2.1.4`) |
+| Aruba Instant | AI-AP-MIB `aiAccessPointTable` (`1.3.6.1.4.1.14823.2.3.3.1.2.1`) |
+
+**What is kept for each:** its name, model, serial number, MAC addresses, IP address, OS version, location, and whether it is up. Aruba Instant gives no OS version and no location, and only Cisco gives the Ethernet port's MAC address. At most 10,000 for each controller.
+
+**An access point is part of its controller**, not a device of its own. It is not counted as a device, and its status is what the controller says.
+
+- The controller's page has an **Access points** card.
+- The Devices search finds the controller by an access point's name, serial number, MAC address, or IP address.
+- A switch that sees an access point over CDP or LLDP names it as its controller does, with its model and serial number, even when the switch saw only a MAC address. So do the Map and NerdGram diagrams.
+- An access point is not listed under [Unknown hosts](features.md#unknown-hosts).
+- The [topology document](api.md#topology)'s `accessPoints` lists them.
+
+When an access point leaves the controller, the next scan takes it off the list. When the controller does not answer for its access points, the list stays as it was.
+
+Access points without a controller, such as UniFi, are polled like any device.
+
+### Redundancy
+
+NerdPoll reads which device of a group carries the traffic: the active one, or the one that stands by.
+
+**Gateways that share an address:**
+
+| Protocol | What is read |
+| --- | --- |
+| HSRP | CISCO-HSRP-MIB `cHsrpGrpTable` (`1.3.6.1.4.1.9.9.106`), on Cisco |
+| VRRP version 2 | VRRP-MIB `vrrpOperTable` (`1.3.6.1.2.1.68`) |
+| VRRP version 3, over IPv4 and IPv6 | VRRPV3-MIB `vrrpv3OperationsTable` (`1.3.6.1.2.1.207`) |
+
+**Firewall pairs:**
+
+| Firewall | What is read | Does it name its peer? |
+| --- | --- | --- |
+| Fortinet FortiGate | FORTINET-FORTIGATE-MIB `fgHighAvailability` (`1.3.6.1.4.1.12356.101.13`) | Yes, by serial number |
+| Palo Alto Networks | PAN-COMMON-MIB `panSysHAState` and the objects beside it (`1.3.6.1.4.1.25461.2.1.2.1`) | No, only its state |
+| Cisco ASA and Firepower Threat Defense | CISCO-FIREWALL-MIB `cfwHardwareStatusTable` (`1.3.6.1.4.1.9.9.147`) | No, only its state |
+| Check Point ClusterXL | CHECKPOINT-MIB `ha` (`1.3.6.1.4.1.2620.1.5`) | No, but it lists the shared addresses |
+| Sophos Firewall | SFOS-FIREWALL-MIB (`1.3.6.1.4.1.2604.5.1.4`) | Yes, by serial number |
+
+**Who is in a group.** Gateways are in one group when they have the same protocol, group number, and shared address. Firewalls are a pair when one names the other by serial number, or when the shared addresses or the units and host name say so. When none of that tells NerdPoll which device the peer is, the page says so instead of guessing.
+
+**Active and standby.** HSRP's *Active*, VRRP's *Master*, and a FortiGate's *Primary* are all `active`. The page also has the vendor's own word where it differs. In an active-active cluster, every member is active.
+
+**A failover** is one [change](#change-history) for each device, such as `HSRP group 10 on Vlan10 (192.0.2.1): standby → active`, and the [webhook event](webhooks.md#events) `redundancy.changed`. NerdPoll sees it at the next scan, not when it happens.
+
+**Where it goes:**
+
+- The **Redundancy** card on the device page.
+- Under the device's name on the [Map](features.md#map), and in its platform line in NerdGram.
+- The topology document's `redundancyGroups`.
+- An address that a group shares is not listed as a [duplicate address](features.md#duplicate-addresses).
+
+When a device does not answer for a protocol, what was read before stays.
+
 ### Links
 
 A device's page lists its **Links**: the lines the [Map](features.md#map) and NerdGram draw for it. They come from the sources below, most trusted first. A pair of devices already joined by a stronger source gets no weaker link.
@@ -847,7 +919,7 @@ A device's page lists its **Links**: the lines the [Map](features.md#map) and Ne
 | --- | --- | --- |
 | Cloud | What a cloud provider's API says is attached, such as a subnet to its gateway or a VPN tunnel to the customer gateway. See [Links](cloud.md#links). | Solid. |
 | CDP and LLDP | A neighbor the device reported. Neighbors on the member ports of a port-channel make one link: see [Port-channels](#port-channels). | Solid. |
-| OSPF and BGP | An OSPF neighbor in the Full or 2-Way state, or an established BGP peer: see [Routing links](#routing-links). | Dashed (inferred). |
+| Routing | An OSPF neighbor in the Full or 2-Way state, an established BGP peer, an EIGRP neighbor, or an IS-IS neighbor that is up: see [Routing links](#routing-links). | Dashed (inferred). |
 | Shared subnet | Two polled devices with addresses in the same point-to-point subnet, and no one else in it: see [Subnet links](#subnet-links). | Dashed (inferred). |
 
 **Drawn** is how the Map and NerdGram draw each kind. The map's **Tables** view says it in words for each link.
@@ -860,7 +932,8 @@ Inferred links are a best guess: a device NerdPoll cannot see, such as a provide
 
 #### Routing links
 
-- **Labels:** `OSPF`, `OSPFv3` (OSPF over IPv6), or `BGP AS <number>`.
+- **Labels:** `OSPF`, `OSPFv3` (OSPF over IPv6), `BGP AS <number>`, `EIGRP AS <number>`, or `IS-IS`.
+- **An IS-IS neighbor with no address** ends on the router with its system ID.
 - **A neighbor with no address to go by**, such as an OSPFv3 neighbor at a link-local address, ends on the router with its router ID. See [IPv6 routing peers](#ipv6-routing-peers).
 - **A neighbor NerdPoll did not poll** is added as a device named by its address, or by its router ID when it has no usable address.
 - **A cloud gateway's or router's BGP peer** is the exception. It is drawn through its VPN tunnel or circuit instead.
@@ -902,11 +975,12 @@ A VRF (a routing instance, VPN instance, or virtual router) keeps its own routin
 
 #### Where VRFs come from
 
-- **Interfaces**: over SNMP, from MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable`. Over SSH, from each platform's VRF command in [Command sets](#command-sets).
+- **Interfaces**: over SNMP, from MPLS-L3VPN-STD-MIB `mplsL3VpnIfConfTable`. A Cisco device without it is asked for CISCO-VRF-MIB, and then for the older MPLS-VPN-MIB. Over SSH, from each platform's VRF command in [Command sets](#command-sets).
 - **The default table**, which vendors call `default`, `global`, or `master`, is stored as no VRF.
 - **A device without the MIB or the command** shows no VRFs, and its links are drawn as if it had none.
-- **OSPF neighbors** are in the VRF of the interface the device names for them.
-- **BGP peers** are in the VRF their output names. NX-OS and EOS read `show ip bgp summary vrf all`. Junos lists each peer's routing instance under it in `show bgp summary`.
+- **OSPF and IS-IS neighbors** are in the VRF of the interface the device names for them.
+- **EIGRP neighbors** are in the VRF CISCO-EIGRP-MIB names.
+- **BGP peers** are in the VRF their output names. Over SNMP, Cisco's `cbgpPeer3Table` names it, on releases that have that table. NX-OS and EOS read `show ip bgp summary vrf all`. Junos lists each peer's routing instance under it in `show bgp summary`.
 - **The default table only:** BGP4-MIB, OSPF-MIB, and IOS `show ip bgp summary` read no other, so their peers are in no VRF.
 
 On the device page, **Interfaces** gets a **VRF** column when any interface is in one, and so does **Routing peers**. In NerdGram, each interface carries its VRF, and a subnet link within one VRF names it in its label.
@@ -917,18 +991,17 @@ Two interfaces are *compatible* unless both are in VRFs and the names differ. An
 
 - **Subnet links.** A point-to-point subnet joins two interfaces only when each is compatible with the other and with no other interface in that subnet. With no VRFs this is the "exactly two" rule.
 - **A reused subnet.** A subnet in VRFs `RED` and `BLUE` on four devices draws a `RED` link and a `BLUE` link instead of nothing. Two devices whose only shared subnet is in `RED` on one and `BLUE` on the other get no link.
-- **Routing neighbors.** An OSPF or BGP neighbor ends on the device that holds its address in a compatible VRF. When several devices do, only one in the neighbor's own VRF counts. Otherwise none is drawn.
+- **Routing neighbors.** A routing neighbor ends on the device that holds its address in a compatible VRF. When several devices do, only one in the neighbor's own VRF counts. Otherwise none is drawn.
 - **Neighbors NerdPoll did not poll** are a separate device per VRF. Two customers' routers at the same address are two devices, each with `VRF <name>` in its platform.
 - **Cloud subnets.** A cloud subnet's VRF is its VPC or VNet, so the same rules apply there.
 
-Two VRF-lite routers that call the same VRF by different names get no subnet link between those interfaces. Their CDP, LLDP, OSPF, and BGP links are unaffected.
+Two VRF-lite routers that call the same VRF by different names get no subnet link between those interfaces. Their CDP, LLDP, and routing links are unaffected.
 
 #### VRFs not yet read
 
-- IOS BGP sessions inside a VRF.
-- Per-VRF OSPF and BGP over SNMP, which needs SNMPv3 contexts.
+- IOS BGP sessions inside a VRF over SSH, and over SNMP on a release without `cbgpPeer3Table`.
+- Per-VRF OSPF over SNMP, and per-VRF BGP on other vendors' devices, which need SNMPv3 contexts.
 - Comware VRFs.
-- Cisco's pre-standard MPLS-VPN-MIB.
 
 ### VLANs
 
@@ -980,7 +1053,7 @@ The vendor's own BGP peer table lists IPv4 and IPv6 sessions:
 
 | Vendor | Table | What is read |
 | --- | --- | --- |
-| Cisco | CISCO-BGP4-MIB `cbgpPeer2Table` | The default table only. |
+| Cisco | CISCO-BGP4-MIB `cbgpPeer2Table`, and `cbgpPeer3Table` | The default table. The second table adds the sessions of every VRF. |
 | Juniper | BGP4-V2-MIB-JUNIPER `jnxBgpM2PeerTable` | The lowest-numbered routing instance, the default (master) one. |
 | Arista | ARISTA-BGP4V2-MIB `aristaBgp4V2PeerTable` | The lowest-numbered routing instance, the default one. |
 
@@ -1084,7 +1157,7 @@ NerdPoll names the vendor from the IANA enterprise number in sysObjectID (`1.3.6
 
 Platforms recognized include:
 
-- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, ASA, AireOS, and Meraki. Many IOS-XE releases call themselves `Cisco IOS Software`. NerdPoll tells them from classic IOS by the image, the release name, or a version from 16 on.
+- **Cisco:** Cisco IOS, IOS-XE, IOS-XR, NX-OS, SAN-OS (older MDS switches), ASA, Firepower Threat Defense (Cisco FTD), ISE, AireOS, and Meraki. A Catalyst 9800 is IOS-XE with the role wireless. Many IOS-XE releases call themselves `Cisco IOS Software`. NerdPoll tells them from classic IOS by the image, the release name, or a version from 16 on.
 - **Other routers and switches:** Junos, Arista EOS, MikroTik RouterOS, ArubaOS-CX, HPE ProCurve (which includes Aruba 2530, 2930, and the other ArubaOS-Switch models), Huawei VRP, ExtremeXOS, Dell OS6, OS9, and OS10, SONiC, NVIDIA Onyx, Cumulus Linux, AlliedWare Plus, UniFi, EdgeSwitch, EdgeOS, DrayOS, Peplink, and NetCloud OS.
 - **Wireless:** ArubaOS controllers, UniFi, airOS, and the access points of Zyxel, EnGenius, Grandstream, and Allied Telesis.
 - **Firewalls:** FortiOS, PAN-OS, Check Point Gaia, Sophos Firewall, Zyxel, SonicOS, pfSense, and OPNsense.

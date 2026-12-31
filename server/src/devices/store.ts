@@ -1,18 +1,22 @@
 import type { CloudDetails, CloudProvider, CloudResource } from "../cloud/model.js";
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import type { ComponentClass, ComponentSnapshot, DeviceSnapshot, FdbEntry } from "../discovery/collect.js";
+import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
+import { PROTOCOL_NAME, type ComponentClass, type ComponentSnapshot, type DeviceSnapshot, type FdbEntry, type RoutingProtocol } from "../discovery/collect.js";
 import { canonicalIp, ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
+import type { RedundancyRead } from "../discovery/redundancy.js";
 import { httpFail } from "../http.js";
 import { enterpriseOf } from "../mibs/platforms.js";
 import { roleToStore, type Identity } from "../mibs/vendors.js";
+import { accessPointFinder, publicAccessPoint, type AccessPointRow } from "./accessPoints.js";
 import { joinHybrid, hybridName, isPolled, type HybridNote, type HybridResult } from "./hybrid.js";
 import { byPort } from "../discovery/endpoints.js";
 import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
 import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
+import { redundancyGroups, redundancyOf, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
 
 /**
  * The id a new device gets: above every device there is and every device ever
@@ -207,14 +211,14 @@ export type NeighborRow = {
 export type RoutingPeerRow = {
   id: number;
   device_id: number;
-  protocol: "bgp" | "ospf";
+  protocol: RoutingProtocol;
   /** How the peer was read: from the device, or from a cloud provider's API for a cloud router. */
   source: "snmp" | "ssh" | "gnmi" | CloudProvider;
   local_interface: string;
   local_address: string;
   remote_address: string;
   remote_id: string;
-  /** The device's own BGP identifier or OSPF router ID for the session, or '' when the source does not say. */
+  /** The device's own BGP identifier, OSPF or EIGRP router ID, or IS-IS system ID for the session, or '' when the source does not say. */
   local_id: string;
   remote_as: number | null;
   /** The cloud side's own AS, for a cloud router's session. NULL for a polled device's peers. */
@@ -224,6 +228,9 @@ export type RoutingPeerRow = {
   /** The VRF the session is in, or '' for the default table (and for a cloud router's sessions). */
   vrf: string;
 };
+
+/** The access point a neighbor is (#295), by its controller. */
+export type NeighborAccessPoint = { name: string; model: string; serial: string; controllerId: number; controllerName: string };
 
 export type EndpointRow = {
   id: number;
@@ -376,6 +383,10 @@ export type NetworkData = {
   declaredLinks: DeclaredLinkRow[];
   /** The polled switches' VLANs. */
   vlans?: VlanRow[];
+  /** Gateway groups and firewall pairs (#296). */
+  redundancy?: RedundancyRow[];
+  /** What the wireless controllers among the devices manage (#295). */
+  accessPoints?: AccessPointRow[];
   /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
   hybrid?: HybridLinkData;
 };
@@ -418,6 +429,8 @@ export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => bo
     declaredLinks: keep(data.declaredLinks),
   };
   if (data.vlans) out.vlans = keep(data.vlans);
+  if (data.redundancy) out.redundancy = keep(data.redundancy);
+  if (data.accessPoints) out.accessPoints = keep(data.accessPoints);
   if (data.hybrid) {
     const joins = data.hybrid.joins.filter((join) => !stale.has(join.cloud.deviceId) && !stale.has(join.terrestrial.deviceId));
     if (joins.length > 0) out.hybrid = { joins, devices: data.hybrid.devices.filter((row) => !stale.has(row.id)) };
@@ -679,6 +692,8 @@ export class DeviceStore {
         );
       }
       this.storeComponents(id, snapshot.components ?? [], now);
+      if (snapshot.redundancy) this.storeRedundancy(id, snapshot.redundancy);
+      if (snapshot.accessPoints) this.storeAccessPoints(id, snapshot.accessPoints);
       return { id, isNew: !existing };
     });
   }
@@ -720,6 +735,67 @@ export class DeviceStore {
         ],
       );
     });
+  }
+
+  /** Replace what a poll read of a device's redundancy (#296). A kind it did not answer for stays as it was. */
+  private storeRedundancy(deviceId: number, read: RedundancyRead): void {
+    const kept = read.unanswered;
+    this.db.run(`DELETE FROM redundancy WHERE device_id = ? AND kind NOT IN (${kept.map(() => "?").join(", ") || "''"})`, [deviceId, ...kept]);
+    for (const item of read.items) {
+      this.db.run("INSERT INTO redundancy (device_id, kind, interface, group_id, addresses, role, state, priority, unit, mode, peers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        deviceId,
+        item.kind,
+        item.interface,
+        item.group,
+        JSON.stringify(item.addresses),
+        item.role,
+        item.state,
+        item.priority,
+        item.unit,
+        item.mode,
+        JSON.stringify(item.peers),
+      ]);
+    }
+  }
+
+  /** Replace the access points a controller listed (#295). One that left it leaves the list. */
+  private storeAccessPoints(deviceId: number, items: AccessPointSnapshot[]): void {
+    this.db.run("DELETE FROM access_points WHERE device_id = ?", [deviceId]);
+    for (const item of items) {
+      this.db.run("INSERT INTO access_points (device_id, mac, ethernet_mac, name, model, serial, ip, os_version, location, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        deviceId,
+        item.mac,
+        item.ethernetMac,
+        item.name,
+        item.model,
+        item.serial,
+        item.ip,
+        item.osVersion,
+        item.location,
+        item.status,
+      ]);
+    }
+  }
+
+  /** The access points a wireless controller manages (#295), by name. */
+  accessPoints(deviceId: number): AccessPointSnapshot[] {
+    if (!this.byId(deviceId)) httpFail("not_found", "Device not found.");
+    return this.db.all<AccessPointRow>("SELECT * FROM access_points WHERE device_id = ? ORDER BY id", [deviceId]).map(publicAccessPoint);
+  }
+
+  /** How many access points a device manages, and how many of them are down. */
+  accessPointCounts(deviceId: number): { total: number; down: number } {
+    return this.db.get<{ total: number; down: number }>("SELECT COUNT(*) AS total, COALESCE(SUM(status = 'down'), 0) AS down FROM access_points WHERE device_id = ?", [deviceId]) ?? { total: 0, down: 0 };
+  }
+
+  /** A device's gateway groups and firewall pair (#296), each with its other members in the device's network. */
+  redundancy(deviceId: number): DeviceRedundancy[] {
+    const row = this.byId(deviceId) ?? httpFail("not_found", "Device not found.");
+    if (!this.db.get("SELECT 1 FROM redundancy WHERE device_id = ? LIMIT 1", [deviceId])) return [];
+    const devices = this.db.all<DeviceRow>("SELECT * FROM devices WHERE id = ? OR (network_id = ? AND id IN (SELECT device_id FROM redundancy)) ORDER BY id", [deviceId, row.network_id]);
+    const ids = devices.map((device) => device.id);
+    const redundancy = this.db.all<RedundancyRow>(`SELECT * FROM redundancy WHERE device_id IN (${ids.map(() => "?").join(", ")}) ORDER BY device_id, id`, ids);
+    return redundancyOf(deviceId, redundancyGroups({ devices, interfaces: this.interfacesOf(ids), redundancy }));
   }
 
   /** A device's hardware, in ENTITY-MIB order (#132). */
@@ -1197,12 +1273,14 @@ export class DeviceStore {
           OR d.id IN (SELECT i.device_id FROM interfaces i WHERE i.name LIKE ? ESCAPE '\\' OR i.descr LIKE ? ESCAPE '\\' OR i.alias LIKE ? ESCAPE '\\' OR i.mac LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT a.device_id FROM device_addresses a WHERE a.address LIKE ? ESCAPE '\\')
           OR d.id IN (SELECT e.device_id FROM endpoints e WHERE e.mac LIKE ? ESCAPE '\\' OR e.ips LIKE ? ESCAPE '\\')
-          OR d.id IN (SELECT dc.device_id FROM device_components dc WHERE dc.serial LIKE ? ESCAPE '\\'))`,
+          OR d.id IN (SELECT dc.device_id FROM device_components dc WHERE dc.serial LIKE ? ESCAPE '\\')
+          OR d.id IN (SELECT ap.device_id FROM access_points ap WHERE ap.name LIKE ? ESCAPE '\\' OR ap.serial LIKE ? ESCAPE '\\' OR ap.ip LIKE ? ESCAPE '\\'
+            OR ap.mac LIKE ? ESCAPE '\\' OR ap.ethernet_mac LIKE ? ESCAPE '\\'))`,
       );
-      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132).
+      // An endpoint's MAC matches in any common form: aa:bb:cc, aa-bb-cc, aabb.cc. A component's serial number finds its device (#132), and an access point its controller (#295).
       const mac = forms.mac ? `%${likeEscape(forms.mac)}%` : like;
       const ip = forms.ip ? `%${likeEscape(forms.ip)}%` : like;
-      params.push(like, ip, like, like, like, like, like, like, like, like, like, like, like, like, mac, ip, mac, ip, like);
+      params.push(like, ip, like, like, like, like, like, like, like, like, like, like, like, like, mac, ip, mac, ip, like, like, like, ip, mac, mac);
     }
     if (query.status) {
       where.push("d.status = ?");
@@ -1277,6 +1355,10 @@ export class DeviceStore {
       if (value !== undefined) add(row.device_id, `Host on ${row.interface} · ${value}`);
     }
     for (const row of this.componentsOf(ids)) if (holds(row.serial)) add(row.device_id, `${row.name || row.descr || row.model || "Part"} · serial number ${row.serial}`);
+    for (const row of this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY id`, ids)) {
+      const value = [row.serial, row.ip, row.mac, row.ethernet_mac].find(holds);
+      if (value !== undefined || holds(row.name)) add(row.device_id, `Access point ${row.name || row.mac}${value === undefined ? "" : ` · ${value}`}`);
+    }
     for (const [id, matches] of found) out.set(id, { text: matches[0]!, more: matches.length - 1 });
     return out;
   }
@@ -1464,7 +1546,7 @@ export class DeviceStore {
     cloud: CloudDetails | null;
     interfaces: InterfaceRow[];
     vlans: VlanRow[];
-    neighbors: (NeighborRow & { known_device_id: number | null })[];
+    neighbors: (NeighborRow & { known_device_id: number | null; access_point: NeighborAccessPoint | null })[];
     routingPeers: (RoutingPeerRow & { known_device_id: number | null })[];
   } {
     const row = this.db.get<DeviceRow>(`${DeviceStore.SELECT} WHERE d.id = ?`, [id]) ?? httpFail("not_found", "Device not found.");
@@ -1475,6 +1557,15 @@ export class DeviceStore {
        FROM neighbors nb WHERE nb.device_id = ? ORDER BY nb.local_interface, nb.protocol`,
       [id],
     );
+    const accessPoints = this.db.all<AccessPointRow & { controller: string }>(
+      `SELECT ap.*, ${DEVICE_NAME_SQL} AS controller FROM access_points ap JOIN devices d ON d.id = ap.device_id WHERE d.network_id = ? ORDER BY ap.id`,
+      [row.network_id],
+    );
+    const accessPointOf = accessPointFinder(accessPoints, () => row.network_id);
+    const named = neighbors.map((neighbor) => {
+      const found = neighbor.known_device_id === null ? (accessPointOf(neighbor) as (typeof accessPoints)[number] | undefined) : undefined;
+      return { ...neighbor, access_point: found ? { name: found.name, model: found.model, serial: found.serial, controllerId: found.device_id, controllerName: found.controller } : null };
+    });
     const peers = this.db.all<RoutingPeerRow>("SELECT * FROM routing_peers WHERE device_id = ? ORDER BY protocol, remote_address", [id]);
     const known = this.knownPeerDevices(peers);
     const routingPeers = peers.map((peer) => ({ ...peer, known_device_id: known.get(peer.id) ?? null }));
@@ -1487,7 +1578,7 @@ export class DeviceStore {
       }
     }
     const vlans = this.db.all<VlanRow>("SELECT * FROM vlans WHERE device_id = ? ORDER BY vlan_id", [id]);
-    return { device: this.toPublic(row), cloud, interfaces, vlans, neighbors, routingPeers };
+    return { device: this.toPublic(row), cloud, interfaces, vlans, neighbors: named, routingPeers };
   }
 
   /** The links a device takes part in, as the consumers draw them, seen from this device. */
@@ -1533,7 +1624,7 @@ export class DeviceStore {
   networkState(networkId: number): NetworkState {
     const data = this.forNetwork(networkId);
     const names = new Map(data.devices.map((row) => [row.id, row.sys_name || row.management_ip || row.cloud_resource_id || `device ${row.id}`]));
-    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map(), components: new Map() };
+    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map(), components: new Map(), redundancy: new Map() };
     for (const row of data.devices) {
       state.devices.set(row.id, {
         name: names.get(row.id)!,
@@ -1572,9 +1663,12 @@ export class DeviceStore {
       });
     }
     for (const peer of data.routingPeers) {
-      const remote = peer.protocol === "ospf" ? peer.remote_id || peer.remote_address : peer.remote_address || peer.remote_id;
-      const text = `${peer.protocol.toUpperCase()} ${remote}${peer.remote_as ? ` AS ${peer.remote_as}` : ""}${peer.vrf ? ` in VRF ${peer.vrf}` : ""}`;
+      const remote = peer.protocol === "ospf" || peer.protocol === "isis" ? peer.remote_id || peer.remote_address : peer.remote_address || peer.remote_id;
+      const text = `${PROTOCOL_NAME[peer.protocol]} ${remote}${peer.remote_as ? ` AS ${peer.remote_as}` : ""}${peer.vrf ? ` in VRF ${peer.vrf}` : ""}`;
       state.peers.set(`${peer.device_id}|${peer.protocol}|${peer.vrf}|${remote}`, { deviceId: peer.device_id, text, up: peer.up === 1 });
+    }
+    for (const row of data.redundancy ?? []) {
+      state.redundancy!.set(`${row.device_id}|${row.kind}|${row.interface}|${row.group_id}`, { deviceId: row.device_id, text: redundancySubject(row), role: row.role, state: roleText(row), unit: row.unit });
     }
     for (const link of deriveLinks(data)) {
       const other = link.b.deviceId ?? link.b.external?.deviceId ?? null;
@@ -1635,6 +1729,8 @@ export class DeviceStore {
       routingPeers: this.db.all<RoutingPeerRow>(`SELECT * FROM routing_peers WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       declaredLinks: this.db.all<DeclaredLinkRow>(`SELECT * FROM declared_links WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       vlans: this.db.all<VlanRow>(`SELECT * FROM vlans WHERE device_id IN (${marks}) ORDER BY device_id, vlan_id`, ids),
+      redundancy: this.db.all<RedundancyRow>(`SELECT * FROM redundancy WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      accessPoints: this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
     const { joins, devices: rows } = this.hybrid();
     const own = new Set(ids);

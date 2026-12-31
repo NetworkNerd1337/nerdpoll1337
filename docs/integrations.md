@@ -72,11 +72,12 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
 
 - the devices, with each one's hardware (`components`);
 - every interface, and the VLANs;
-- the links between devices, and the routing peers.
+- the links between devices, and the routing peers;
+- [gateway groups and firewall pairs](discovery.md#redundancy), with who is active, and the [access points](discovery.md#access-points) of wireless controllers.
 
 It is the same data the device pages and NerdGram's diagrams come from, with the same rules for links:
 
-- **CDP, LLDP, and cloud links**, and the inferred OSPF, BGP, and shared-subnet links, are each listed once.
+- **CDP, LLDP, and cloud links**, and the inferred routing and shared-subnet links, are each listed once.
 - **A port-channel** is one link, with its member ports.
 - **A host NerdPoll does not poll** that [a person named](features.md#unknown-hosts) has `identified` on its end of the link. See [Topology links](api.md#topology-links).
 
@@ -190,7 +191,7 @@ One `POST` per network, with these headers:
 
 #### The topology body
 
-The body of a `topology` delivery is one network's [topology document](api.md#topology-fields). `format` is `nerdpoll.topology`, and `networks` holds that one network. `devices`, `interfaces`, `links`, `routingPeers`, `vlans`, and `components` are as the export gives them, without endpoints.
+The body of a `topology` delivery is one network's [topology document](api.md#topology-fields). `format` is `nerdpoll.topology`, and `networks` holds that one network. `devices`, `interfaces`, `links`, `routingPeers`, `redundancyGroups`, `accessPoints`, `vlans`, and `components` are as the export gives them, without endpoints.
 
 - **NerdGram links:** each network and device carries `nerdgram`, the [diagrams NerdGram holds](nerdgram.md#links-back-to-nerdgram) that draw it, with the address that opens each.
 - **An empty network** is sent with empty lists.

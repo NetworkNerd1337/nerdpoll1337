@@ -273,7 +273,9 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/dev
 | `interfaces` | Its [interfaces](#interface-fields). |
 | `vlans` | The switch's [VLANs](discovery.md#vlans) as `{id, name}`, by ID. `name` is empty when the switch gives none. |
 | `neighbors` | Its [CDP and LLDP neighbors](#neighbor-fields). |
-| `routingPeers` | Its [OSPF and BGP peers](#routing-peer-fields). |
+| `routingPeers` | Its [OSPF, BGP, EIGRP, and IS-IS peers](#routing-peer-fields). |
+| `redundancy` | Its [gateway groups and firewall pair](#redundancy-fields). |
+| `accessPointCount`, `accessPointsDown` | For a wireless controller, how many [access points](#access-point-fields) it manages, and how many of them are down. |
 | `links` | The [lines NerdGram draws](#link-fields). |
 | `nerdgramConnections` | How many NerdGram connections that are on draw the device's network, as its own diagram or in a combined one. No NerdGram is asked. |
 | `componentCount` | How many parts the device's [hardware](discovery.md#hardware) lists. |
@@ -304,18 +306,19 @@ In `switchport`, `mode` is one of:
 | `remoteName`, `remoteInterface`, `remotePlatform`, `remoteChassisId`, `remoteCapabilities` | What the neighbor reported about itself. |
 | `remoteIp`, `remoteIpSource` | Its address and where that came from. The source is empty when the neighbor reported it, and `arp` or `dns` when NerdPoll found it. |
 | `knownDeviceId` | Set when NerdPoll polled the neighbor. |
+| `accessPoint` | What a wireless controller says of the neighbor, when it is one of its [access points](discovery.md#access-points): `{controllerId, controllerName}` and the [access point fields](#access-point-fields). `null` otherwise. |
 | `identified` | What the neighbor was [identified as](features.md#unknown-hosts), when NerdPoll does not poll it: the [identified fields](#identified-fields). `null` otherwise. |
 
 #### Routing peer fields
 
 | Field | What it holds |
 | --- | --- |
-| `protocol` | `ospf` or `bgp`. OSPFv2 and OSPFv3 are both `ospf`: a peer whose address is not IPv4 is OSPFv3. |
+| `protocol` | `ospf`, `bgp`, `eigrp`, or `isis`. OSPFv2 and OSPFv3 are both `ospf`: a peer whose address is not IPv4 is OSPFv3. |
 | `source` | `snmp` or `ssh`. For a cloud gateway's or router's BGP session, `aws`, `azure`, or `gcp`. |
 | `localInterface`, `localAddress`, `remoteAddress` | The two ends of the session. |
-| `remoteId` | The peer's router ID. |
+| `remoteId` | The peer's router ID, or for IS-IS its system ID. |
 | `localId` | The device's own BGP identifier or OSPF router ID for the session. Empty when the source does not say. |
-| `remoteAs`, `state`, `up` | The peer's AS number, the session's state, and whether it is up. |
+| `remoteAs`, `state`, `up` | The peer's AS number (for EIGRP, the AS both share), the session's state, and whether it is up. |
 | `vrf` | The VRF the session is in. Empty for the default table and for a cloud session. |
 | `knownDeviceId` | The device at the other end, when NerdPoll holds it. |
 
@@ -325,11 +328,38 @@ NerdPoll finds `knownDeviceId` like this:
 - **By hybrid link:** for a [hybrid link](cloud.md#hybrid-links), the device at the other end of the session. A link-local IPv4 address names a device only this way.
 - **By router ID:** a peer with no address, or with a link-local IPv6 one (an OSPFv3 neighbor), names the device whose own sessions report its router ID. Failing that, it names the device that holds that router ID as an address. See [IPv6 routing peers](discovery.md#ipv6-routing-peers).
 
+#### Redundancy fields
+
+Each group or pair the device is in. See [Redundancy](discovery.md#redundancy).
+
+| Field | What it holds |
+| --- | --- |
+| `kind` | `hsrp`, `vrrp`, or `ha` for a firewall pair. |
+| `interface`, `group` | The interface and the group number. Empty and `null` for a firewall pair. |
+| `addresses` | The shared addresses. Empty when the device does not list them. |
+| `role`, `state` | `active` or `standby`, or empty when it is neither or does not say. `state` is the vendor's own word. |
+| `priority` | The device's priority, or `null`. |
+| `unit` | `primary` or `secondary` on a Cisco ASA or FTD. Empty otherwise. |
+| `mode` | How a firewall pair works, such as `active-passive`. Empty otherwise. |
+| `members` | The other members NerdPoll polls: `{deviceId, name, interface, role, state}`. |
+| `others` | Members NerdPoll holds no device for, as far as the device names them: `{name, serial, address, state}`. |
+
+#### Access point fields
+
+`GET /api/devices/:id/access-points` answers `{items}`, by name. Each has:
+
+| Field | What it holds |
+| --- | --- |
+| `name`, `model`, `serial`, `osVersion`, `location` | What the controller says of it. Empty when it does not say. |
+| `mac`, `ethernetMac` | The address the controller lists it by, and its Ethernet port's when the controller gives it. |
+| `ip` | Its IP address. |
+| `status` | `up` or `down`, or empty when the controller does not say. |
+
 #### Link fields
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, or `subnet`. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, or `subnet`. |
 | `inferred`, `label` | Whether the link is inferred, and its label. |
 | `localInterface`, `remoteName`, `remoteInterface` | The two ends. |
 | `remoteDeviceId` | The far device, or `null` for one NerdPoll did not poll. Set for a device in another network that a [hybrid link](cloud.md#hybrid-links) reaches. |
@@ -416,6 +446,7 @@ Items are newest first. The changes of one scan are in the order it found them. 
 | Interfaces | `interface_added`, `interface_removed`, `interface_status`, `interface_addresses` |
 | Links | `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost` |
 | Routing peers | `peer_up`, `peer_down` |
+| [Redundancy](discovery.md#redundancy) | `redundancy_changed` |
 | Hardware | `component_added`, `component_removed`, `component_replaced` |
 | Configuration | `config_changed` |
 | Cryptography | `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` |
@@ -583,6 +614,8 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `interfaces` | Every interface of every device, not only those with an address or a link. See [Topology interfaces](#topology-interfaces). |
 | `links` | One per link, each listed once. See [Topology links](#topology-links). |
 | `routingPeers` | `deviceId`, then the [routing peer fields](#routing-peer-fields) of a device. |
+| `redundancyGroups` | Each [gateway group and firewall pair](discovery.md#redundancy) once: `{kind, group, addresses, mode, members, others}`. A member is `{deviceId, name, interface, role, state, priority, unit}`. The fields are those of [a device's](#redundancy-fields). Added within schema version 1. |
+| `accessPoints` | `deviceId`, the wireless controller, then the [access point fields](#access-point-fields). Added within schema version 1. |
 | `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
 | `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the [hardware fields](#hardware-fields). |
 | `endpoints` | Only with `endpoints=true`: `{deviceId, interface, vlan, mac, ips, firstSeenAt, lastSeenAt}`, by device and then by port. |
@@ -596,6 +629,7 @@ Each device has these fields, as in the [device list](#device-fields):
 - **Identity:** `id`, `networkId`, `name`, `managementIp`, `hostname`.
 - **What it is:** `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site`.
 - **State:** `status` (`up`, `reachable`, or `unreachable`), `firstSeenAt`, `lastSeenAt`, `staleSince` (or `null`).
+- **Redundancy:** `redundancy`, in words, such as `HSRP active` or `HA standby`. Empty for none.
 - **How it was read:** `polledVia` (`snmp`, `ssh`, `gnmi`, `aws`, `azure`, or `gcp`).
 - **Cloud:** `cloudResourceId`, `cloudAccount`, `cloudRegion`. Empty for a polled device.
 
@@ -616,8 +650,8 @@ Each interface has:
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `subnet`, or `port`. |
-| `inferred` | `true` for OSPF, BGP, shared-subnet, and `port` links, which NerdGram draws dashed. |
+| `kind` | `cloud`, `cdp`, `lldp`, `ospf`, `bgp`, `eigrp`, `isis`, `subnet`, or `port`. |
+| `inferred` | `true` for routing, shared-subnet, and `port` links, which NerdGram draws dashed. |
 | `label` | The link's label. |
 | `a` | The first end: `{deviceId, interface}`. |
 | `b` | The far end: `{deviceId, interface, external}`. |
@@ -1406,10 +1440,11 @@ Crypto scan logs answer the same way.
 | `GET /api/devices/interfaces.csv` | user | Every interface of every device the same filters match, as CSV. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/endpoints.csv` | user | Every [endpoint](discovery.md#endpoints) learned on the access ports of every device the same filters match, as CSV. |
 | `GET /api/devices/filters` | user | The values in use for the [filters pages share](#site-vendor-and-the-other-shared-filters). |
-| `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, and links. See [Read one device](#read-one-device). |
+| `GET /api/devices/:id` | user | One device, with its interfaces, neighbors, routing peers, redundancy, and links. See [Read one device](#read-one-device). |
 | `GET /api/devices/:id/export.csv` | user | One table of the device's page as CSV, named by `?table=`. See [Inventory exports](#inventory-exports). |
 | `GET /api/devices/:id/nerdgram` | user | [What NerdGram knows about the device](nerdgram.md#nerdgram-facts-on-a-device-page). `?refresh=true` asks again. See [NerdGram facts](#nerdgram-facts). |
 | `GET /api/devices/:id/components` | user | `{items}`: the device's [hardware](discovery.md#hardware) from ENTITY-MIB, in ENTITY-MIB order. See [Hardware fields](#hardware-fields). |
+| `GET /api/devices/:id/access-points` | user | `{items}`: the [access points](discovery.md#access-points) a wireless controller manages, by name. See [Access point fields](#access-point-fields). |
 | `GET /api/devices/:id/configs` | user | `{items}`: the device's [configuration backups](discovery.md#configuration-backups), newest first, without their text. See [Configuration backup fields](#configuration-backup-fields). |
 | `GET /api/devices/:id/configs/diff` | user | `?from=<backup id>&to=<backup id>`, both of the device: the [changes between the two](#configuration-diff) masked texts. |
 | `GET /api/devices/:id/configs/:configId` | user | `{config}`: one backup, and `text`, the configuration with every secret it recognizes shown as `<masked>`. |
@@ -1457,7 +1492,7 @@ Crypto scan logs answer the same way.
 - **JSON:** `{format: "nerdpoll-devices", schemaVersion: 1, exportedAt, count, devices}`.
 - **Interfaces:** the device, its address and network, then the interface's index, name, description, alias, type, states, speed, MTU, MAC, IPv4 and IPv6 addresses, VRF, port-channel, and switch port. The switch port reads `access 10`, `trunk all`, or `trunk 10 20 native 1`.
 - **Endpoints:** the device, then the port, VLAN, MAC, IP addresses, and when it was first and last seen.
-- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, or `components`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`.
+- **One device's table:** `?table=interfaces`, `neighbors`, `routingPeers`, `links`, `vlans`, `endpoints`, `components`, `redundancy`, or `accessPoints`. The file is named for the device and the table. The hardware is `nerdpoll-<device>-hardware.csv`, and the access points are `nerdpoll-<device>-access-points.csv`.
 
 #### Hardware fields
 

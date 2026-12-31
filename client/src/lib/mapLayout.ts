@@ -36,6 +36,8 @@ export type MapNode = {
   identifiedBy: string;
   /** The address of a neighbor or host NerdPoll does not poll, when known. */
   address: string;
+  /** What it does in its gateway groups and firewall pair (#296), such as "HA active". "" for none. */
+  redundancy: string;
 };
 
 export type MapLink = {
@@ -56,7 +58,7 @@ export type MapModel = { nodes: MapNode[]; links: MapLink[]; leftOutStale: numbe
 /** The parts of the topology document (docs/api.md#topology) the map reads. */
 export type MapTopology = {
   networks: { id: number; name: string; kind: string; nerdgram?: { path: string }[] }[];
-  devices: { id: number; networkId: number | null; name: string; role: string; site: string; status: string; polledVia: string; staleSince: string | null }[];
+  devices: { id: number; networkId: number | null; name: string; role: string; site: string; status: string; polledVia: string; staleSince: string | null; redundancy?: string }[];
   links: {
     kind: string;
     inferred: boolean;
@@ -122,6 +124,7 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
       identified: "",
       identifiedBy: "",
       address: "",
+      redundancy: device.redundancy ?? "",
     });
   }
 
@@ -174,7 +177,7 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
 }
 
 function edge(id: string, name: string, role: string): MapNode {
-  return { id, deviceId: null, name, role, icon: iconFor(role), status: "neighbor", stale: false, networkId: null, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" };
+  return { id, deviceId: null, name, role, icon: iconFor(role), status: "neighbor", stale: false, networkId: null, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "", redundancy: "" };
 }
 
 /** The layers, top to bottom. */
@@ -437,6 +440,8 @@ export const KIND_TEXT: Record<string, string> = {
   cloud: "cloud",
   ospf: "OSPF",
   bgp: "BGP",
+  eigrp: "EIGRP",
+  isis: "IS-IS",
   subnet: "shared subnet",
   port: "learned on the switch port",
 };

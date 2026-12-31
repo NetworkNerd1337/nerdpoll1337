@@ -54,7 +54,7 @@ The row shows the endpoint's origin, its format, its events, and its last delive
 A new endpoint has these events ticked:
 
 - **Devices:** `device.unreachable`, `device.back`, `device.no_access`, `serial.changed`, `config.changed`, `config.rule_broken`, `host_key.changed`
-- **Routing:** `peer.down`
+- **Routing and redundancy:** `peer.down`, `redundancy.changed`
 - **Failures:** `scan.failed`, `sync.failed`, `feed.failed`, `netbox.failed`, `cloud.failing`
 - **Cryptography:** `crypto.certificate_expiring`, `crypto.drift`
 - **Differences from NerdGram plans:** `cabling.differs`, `ipplan.differs`
@@ -97,8 +97,9 @@ A webhook gets the events of every network, unless you limit it. Under **Network
 | `device.stale` | A device passed its network's **Stale after** days. See [Stale devices](discovery.md#stale-devices). | `core1.example.com: stale: not seen in the last 30 days` |
 | `device.removed` | A device was removed: its network's **Remove after** days passed, or a cloud resource is gone. | `core1.example.com: removed: not seen in the last 60 days` |
 | `link.lost` | A link between two devices, or a [hybrid link](cloud.md#hybrid-links), is gone. | `dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)` |
-| `peer.down` | An OSPF or BGP session went down, or the device no longer reports it. Not for the sessions of a device that itself stopped answering. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 down` |
+| `peer.down` | An OSPF, BGP, EIGRP, or IS-IS session went down, or the device no longer reports it. Not for the sessions of a device that itself stopped answering. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 down` |
 | `peer.up` | A session that was down is up again. A session NerdPoll sees for the first time sends nothing. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 up` |
+| `redundancy.changed` | A device became active or standby in a gateway group or a firewall pair. A failover is one event for each device. See [Redundancy](discovery.md#redundancy). | `core1.example.com: HSRP group 10 on Vlan10 (192.0.2.1): active → standby` |
 | `os.changed` | A device's OS version changed. | `core1.example.com: OS version 17.9.4a → 17.12.1` |
 | `serial.changed` | A device's serial number changed. | `core1.example.com: serial number LAB0000A001 → LAB0000A002: the hardware may have been replaced` |
 | `hardware.changed` | A [part](discovery.md#hardware) was added, removed, or replaced. | `core1.example.com: hardware removed: Power Supply 2 (PWR-C1-715WAC)` |

@@ -10,6 +10,7 @@ export const CHANGE_GROUPS: { id: string; label: string; kinds: ChangeKind[] }[]
   { id: "interfaces", label: "Interfaces", kinds: ["interface_added", "interface_removed", "interface_status", "interface_addresses"] },
   { id: "links", label: "Links", kinds: ["link_gained", "link_lost", "hybrid_link_gained", "hybrid_link_lost"] },
   { id: "peers", label: "Routing peers", kinds: ["peer_up", "peer_down"] },
+  { id: "redundancy", label: "Redundancy", kinds: ["redundancy_changed"] },
   { id: "crypto", label: "Cryptography", kinds: ["crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed"] },
   { id: "plans", label: "Plans", kinds: ["cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"] },
 ];

@@ -35,7 +35,9 @@ What is built and documented:
 See [Discovering networks](discovery.md).
 
 - **Polling:** SNMP v2c and v3, and [gNMI with OpenConfig](discovery.md#gnmi-polling) beside SNMP or instead of it. Devices that answer only SSH work too (Cisco, Arista, Juniper, Huawei, H3C, Fortinet, Palo Alto Networks, MikroTik).
-- **Neighbors:** CDP and LLDP over SNMP or SSH, and OSPF and BGP neighbors, OSPFv3 and IPv6 BGP included.
+- **Neighbors:** CDP and LLDP over SNMP or SSH, and OSPF, BGP, EIGRP, and IS-IS neighbors, OSPFv3 and IPv6 BGP included.
+- **Wireless:** the [access points](discovery.md#access-points) of Cisco and Aruba wireless controllers.
+- **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active. See [Redundancy](discovery.md#redundancy).
 - **Crawling:** NerdPoll follows neighbors, over IPv6 too, with ARP and DNS lookups for neighbors without an address.
 - **Links:** inferred routed and subnet links, and port-channels drawn as one link.
 - **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports.
@@ -303,6 +305,15 @@ NerdPoll needed a reverse proxy for HTTPS. This plan (built, #218) puts it in Ne
 7. **A signing request for a CA** (#278): NerdPoll makes the key and the request, and takes the certificate that comes back. See [Get a certificate from a CA](https.md#get-a-certificate-from-a-ca).
 
 It stays optional. Without a certificate, NerdPoll works over plain HTTP as before.
+
+## More depth over SNMP
+
+What devices say over SNMP that NerdPoll did not read yet (built):
+
+1. **Platforms** (#294): Cisco Firepower Threat Defense, SAN-OS, and ISE by name.
+2. **Access points** (#295) behind Cisco and Aruba wireless controllers.
+3. **Redundancy** (#296): HSRP, VRRP, and firewall pairs, with who is active.
+4. **Routing** (#297): EIGRP and IS-IS neighbors, and the VRFs older Cisco devices and BGP sessions are in.
 
 ## Future ideas (not committed)
 

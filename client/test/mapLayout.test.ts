@@ -172,7 +172,7 @@ describe("the map model", () => {
     for (let group = 0; group < 30; group += 1) {
       for (const [offset, role] of [[0, "router"], [1, "switch"], [2, "switch"]] as const) {
         const id = `d${group * 10 + offset}`;
-        nodes.push({ id, deviceId: group * 10 + offset, name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: group, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" });
+        nodes.push({ id, deviceId: group * 10 + offset, name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: group, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "", redundancy: "" });
       }
       links.push({ a: `d${group * 10}`, b: `d${group * 10 + 1}` }, { a: `d${group * 10}`, b: `d${group * 10 + 2}` });
     }
@@ -240,7 +240,7 @@ describe("the map layout", () => {
   });
 
   it("puts a UPS or PDU (role power) with the endpoints, not with the routers", () => {
-    const node = (id: string, role: string): MapNode => ({ id, deviceId: Number(id.slice(1)), name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: 1, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" });
+    const node = (id: string, role: string): MapNode => ({ id, deviceId: Number(id.slice(1)), name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: 1, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "", redundancy: "" });
     const linked = layout([node("d1", "firewall"), node("d2", "power")], [{ a: "d1", b: "d2" }]);
     expect(linked.positions.get("d2")!.layer).toBe(4);
     // On its own too: a role that says what it is does not fall back to the access layer.
@@ -292,7 +292,7 @@ describe("the map layout", () => {
     const nodes: MapNode[] = [];
     const links: { a: string; b: string }[] = [];
     const add = (id: string, role: string) =>
-      nodes.push({ id, deviceId: Number(id.slice(1)), name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: 1, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "" });
+      nodes.push({ id, deviceId: Number(id.slice(1)), name: `${id}.example.com`, role, icon: iconFor(role), status: "up", stale: false, networkId: 1, site: "", cloud: false, elsewhere: false, identified: "", identifiedBy: "", address: "", redundancy: "" });
     for (let core = 0; core < 4; core += 1) add(`d${core}`, "router");
     for (let dist = 0; dist < 16; dist += 1) {
       add(`d${100 + dist}`, "switch");

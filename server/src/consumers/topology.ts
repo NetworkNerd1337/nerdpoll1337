@@ -1,5 +1,8 @@
 import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, deriveLinks } from "../devices/links.js";
+import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
+import { publicAccessPoint } from "../devices/accessPoints.js";
+import { redundancyGroups, redundancyTexts, type RedundancyGroup } from "../devices/redundancy.js";
 import { modelOf, publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
 import { storedSwitchport } from "../discovery/vlans.js";
 import type { NetworkRow } from "../networks/store.js";
@@ -42,6 +45,8 @@ export type TopologyDevice = {
   firstSeenAt: string;
   lastSeenAt: string;
   staleSince: string | null;
+  /** What it does in its gateway groups and firewall pair (#296), such as "HA active"; "" for none. Added in schema version 1. */
+  redundancy: string;
   /**
    * The diagrams NerdGram holds that draw the device's network (#138), so a reader can link to the drawing: each
    * with connection, path, and url. Added in schema version 1: a reader that does not know it ignores it.
@@ -114,6 +119,10 @@ export type Topology = {
   vlans: { deviceId: number; id: number; name: string }[];
   /** Each device's hardware (#132). Added in schema version 1: a reader that does not know it ignores it. */
   components: TopologyComponent[];
+  /** Gateway groups and firewall pairs (#296): who is in each, and who carries the traffic. Added in schema version 1. */
+  redundancyGroups: RedundancyGroup[];
+  /** The access points each wireless controller manages (#295); deviceId is the controller. Added in schema version 1. */
+  accessPoints: (AccessPointSnapshot & { deviceId: number })[];
   /** Only with endpoints=true. */
   endpoints?: TopologyEndpoint[];
   /** How many stale devices omitStale left out. */
@@ -164,6 +173,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
     });
   }
 
+  const redundancy = redundancyTexts(data.redundancy);
   const known = devices.knownPeerDevices(data.routingPeers);
   // Each network's links are read once, however many devices it has.
   const linksOf = new Map<number, NerdgramLink[]>();
@@ -200,6 +210,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
       staleSince: row.stale_since ?? null,
+      redundancy: redundancy.get(row.id) ?? "",
       ...(nerdgram ? { nerdgram: networkLinks(row.network_id) } : {}),
     })),
     interfaces: data.interfaces.map((item) => {
@@ -241,6 +252,8 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
     }),
     vlans: (data.vlans ?? []).map((row) => ({ deviceId: row.device_id, id: row.vlan_id, name: row.name })),
     components: devices.componentsOf(data.devices.map((row) => row.id)).map((row) => ({ deviceId: row.device_id, ...publicComponent(row) })),
+    redundancyGroups: redundancyGroups(data),
+    accessPoints: (data.accessPoints ?? []).map((row) => ({ deviceId: row.device_id, ...publicAccessPoint(row) })),
     leftOutStale: left,
   };
   if (options.endpoints) topology.endpoints = devices.endpointsOf(data.devices.map((row) => row.id));

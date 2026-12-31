@@ -411,16 +411,37 @@ export type DeviceNeighbor = {
   remoteIpSource: "" | "arp" | "dns";
   knownDeviceId: number | null;
   identified: Identified | null;
+  /** The access point it is, as its wireless controller says (#295). */
+  accessPoint: { name: string; model: string; serial: string; controllerId: number; controllerName: string } | null;
+};
+
+/** An access point a wireless controller manages (#295). NerdPoll does not poll it. */
+export type AccessPoint = { mac: string; ethernetMac: string; name: string; model: string; serial: string; ip: string; osVersion: string; location: string; status: "up" | "down" | "" };
+
+type RedundancyRole = "active" | "standby" | "";
+/** A device's place in a gateway group or a firewall pair (#296). others: members NerdPoll does not poll, as far as this one names them. */
+export type DeviceRedundancy = {
+  kind: "hsrp" | "vrrp" | "ha";
+  interface: string;
+  group: number | null;
+  addresses: string[];
+  role: RedundancyRole;
+  state: string;
+  priority: number | null;
+  unit: "" | "primary" | "secondary";
+  mode: string;
+  members: { deviceId: number; name: string; interface: string; role: RedundancyRole; state: string }[];
+  others: { name: string; serial: string; address: string; state: string }[];
 };
 
 export type RoutingPeer = {
-  protocol: "bgp" | "ospf";
+  protocol: "bgp" | "ospf" | "eigrp" | "isis";
   source: "snmp" | "ssh";
   localInterface: string;
   localAddress: string;
   remoteAddress: string;
   remoteId: string;
-  /** The device's own BGP identifier or OSPF router ID for the session, or "" when the source does not say. */
+  /** The device's own BGP identifier, router ID, or IS-IS system ID for the session, or "" when the source does not say. */
   localId: string;
   remoteAs: number | null;
   state: string;
@@ -431,7 +452,7 @@ export type RoutingPeer = {
 };
 
 export type DeviceLink = {
-  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+  kind: "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "subnet";
   label: string;
   inferred: boolean;
   localInterface: string;
@@ -835,6 +856,7 @@ export type WebhookEventName =
   | "link.lost"
   | "peer.down"
   | "peer.up"
+  | "redundancy.changed"
   | "os.changed"
   | "serial.changed"
   | "hardware.changed"
@@ -1102,6 +1124,7 @@ export type ChangeKind =
   | "hybrid_link_lost"
   | "peer_up"
   | "peer_down"
+  | "redundancy_changed"
   | "crypto_endpoint_new"
   | "crypto_endpoint_gone"
   | "crypto_certificate_changed"

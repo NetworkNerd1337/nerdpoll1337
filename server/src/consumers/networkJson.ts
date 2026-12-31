@@ -1,5 +1,6 @@
 import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, canonicalInterface, deriveLinks, shortName } from "../devices/links.js";
+import { redundancyTexts } from "../devices/redundancy.js";
 import { modelOf, type NetworkData } from "../devices/store.js";
 import { ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { mergeVlans, storedSwitchport } from "../discovery/vlans.js";
@@ -88,6 +89,8 @@ export function buildNetworkJson(
   };
 
   const nameById = new Map<number, string>();
+  // NerdGram's schema has no field for redundancy (#296), so a device's platform line says it: "FortiOS, HA active".
+  const redundancy = redundancyTexts(full.redundancy);
   const devices: NetworkDevice[] = [];
   for (const row of full.devices) {
     // A cloud resource keeps its whole name: its dots are not a domain.
@@ -96,7 +99,8 @@ export function buildNetworkJson(
     names?.set(row.id, name);
     const device: NetworkDevice = { name };
     if (row.management_ip) device.managementIp = row.management_ip;
-    if (row.platform) device.platform = row.platform;
+    const platform = [row.platform, redundancy.get(row.id)].filter(Boolean).join(", ");
+    if (platform) device.platform = platform;
     const model = modelOf(row);
     if (model) device.model = model;
     if (row.role) device.role = row.role;

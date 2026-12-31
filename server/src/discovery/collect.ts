@@ -1,5 +1,7 @@
 import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
+import { collectAccessPoints, type AccessPointSnapshot } from "./accessPoints.js";
+import { collectRedundancy, type RedundancyRead } from "./redundancy.js";
 import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
 import { collectVendorFacts, realSerial, type VendorFacts } from "./vendorFacts.js";
 import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
@@ -14,7 +16,11 @@ import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type
  * IEEE8023-LAG-MIB for the members of port-channels, MPLS-L3VPN-STD-MIB
  * for the VRF of each interface, and Q-BRIDGE-MIB for VLANs, with
  * CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB on Cisco switches that do not
- * implement Q-BRIDGE-MIB. A model, OS version, or serial number the standard
+ * implement Q-BRIDGE-MIB. IS-IS neighbors come from ISIS-MIB, or
+ * CISCO-IETF-ISIS-MIB; on Cisco, EIGRP neighbors from CISCO-EIGRP-MIB, and
+ * VRFs from CISCO-VRF-MIB or the MPLS-VPN draft when the standard MIB has
+ * none (#297). redundancy.ts and accessPoints.ts read gateway groups,
+ * firewall pairs, and a wireless controller's access points. A model, OS version, or serial number the standard
  * MIBs lack comes from the vendor's own (vendorFacts.ts).
  */
 
@@ -40,6 +46,11 @@ export const OID = {
   dot3adAggPortAttachedAggID: "1.2.840.10006.300.43.1.2.1.1.13",
   /** MPLS-L3VPN-STD-MIB mplsL3VpnIfConfRowStatus: index is the VRF name (length, then its bytes) and the ifIndex. */
   mplsL3VpnIfConfRowStatus: "1.3.6.1.2.1.10.166.11.1.2.1.1.5",
+  /** CISCO-VRF-MIB (#297): cvVrfName by VRF index, and cvVrfInterfaceType, index VRF index.ifIndex. */
+  cvVrfName: "1.3.6.1.4.1.9.9.711.1.1.1.1.2",
+  cvVrfInterfaceType: "1.3.6.1.4.1.9.9.711.1.2.1.1.2",
+  /** The draft MPLS-VPN-MIB of older Cisco releases, mplsVpnInterfaceLabelEdgeType: index as in mplsL3VpnIfConfTable. */
+  mplsVpnInterfaceLabelEdgeType: "1.3.6.1.3.118.1.2.1.1.2",
   /** BRIDGE-MIB: the ifIndex of each bridge port. Q-BRIDGE-MIB counts ports by bridge port. */
   dot1dBasePortIfIndex: "1.3.6.1.2.1.17.1.4.1.2",
   /** BRIDGE-MIB dot1dTpFdbTable, index the MAC's six bytes: the bridge port it was learned on, and how. */
@@ -93,6 +104,30 @@ export const OID = {
   cbgpPeer2LocalIdentifier: "1.3.6.1.4.1.9.9.187.1.2.5.1.9",
   cbgpPeer2RemoteAs: "1.3.6.1.4.1.9.9.187.1.2.5.1.11",
   cbgpPeer2RemoteIdentifier: "1.3.6.1.4.1.9.9.187.1.2.5.1.12",
+  /** CISCO-BGP4-MIB cbgpPeer3Table (#297), index VRF ID.type.length.remote-address: the sessions of every VRF. */
+  cbgpPeer3VrfName: "1.3.6.1.4.1.9.9.187.1.2.9.1.4",
+  cbgpPeer3State: "1.3.6.1.4.1.9.9.187.1.2.9.1.5",
+  cbgpPeer3LocalAddr: "1.3.6.1.4.1.9.9.187.1.2.9.1.8",
+  cbgpPeer3LocalIdentifier: "1.3.6.1.4.1.9.9.187.1.2.9.1.11",
+  cbgpPeer3RemoteAs: "1.3.6.1.4.1.9.9.187.1.2.9.1.13",
+  cbgpPeer3RemoteIdentifier: "1.3.6.1.4.1.9.9.187.1.2.9.1.14",
+  /** CISCO-EIGRP-MIB (#297): cEigrpVpnName by VPN ID, cEigrpAsRouterId by VPN ID.AS, and cEigrpPeerTable by VPN ID.AS.handle. */
+  cEigrpVpnName: "1.3.6.1.4.1.9.9.449.1.1.1.1.2",
+  cEigrpAsRouterId: "1.3.6.1.4.1.9.9.449.1.2.1.1.18",
+  cEigrpPeerAddr: "1.3.6.1.4.1.9.9.449.1.4.1.1.3",
+  cEigrpPeerIfIndex: "1.3.6.1.4.1.9.9.449.1.4.1.1.4",
+  /** ISIS-MIB (RFC 4444, #297): the device's system ID, isisCircIfIndex by circuit, isisISAdjTable by circuit.adjacency, and its addresses. */
+  isisSysID: "1.3.6.1.2.1.138.1.1.1.3.0",
+  isisCircIfIndex: "1.3.6.1.2.1.138.1.3.2.1.2",
+  isisISAdjState: "1.3.6.1.2.1.138.1.6.1.1.2",
+  isisISAdjNeighSysID: "1.3.6.1.2.1.138.1.6.1.1.6",
+  isisISAdjIPAddress: "1.3.6.1.2.1.138.1.6.3.1.3",
+  /** CISCO-IETF-ISIS-MIB: the same, from the draft ISIS-MIB. */
+  ciiSysID: "1.3.6.1.4.1.9.10.118.1.1.1.3.0",
+  ciiCircIfIndex: "1.3.6.1.4.1.9.10.118.1.3.2.1.2",
+  ciiISAdjState: "1.3.6.1.4.1.9.10.118.1.6.1.1.2",
+  ciiISAdjNeighSysID: "1.3.6.1.4.1.9.10.118.1.6.1.1.6",
+  ciiISAdjIPAddress: "1.3.6.1.4.1.9.10.118.1.6.3.1.3",
   /** BGP4-V2-MIB-JUNIPER jnxBgpM2PeerTable, index instance.type.length.local-address.type.length.remote-address. */
   jnxBgpM2PeerIdentifier: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.1",
   jnxBgpM2PeerState: "1.3.6.1.4.1.2636.5.1.1.2.1.1.1.2",
@@ -173,20 +208,26 @@ export type NeighborSnapshot = {
   remoteIpSource?: "" | "arp" | "dns";
 };
 
+export type RoutingProtocol = "bgp" | "ospf" | "eigrp" | "isis";
+
+/** Each protocol as it is spoken of. */
+export const PROTOCOL_NAME: Record<RoutingProtocol, string> = { bgp: "BGP", ospf: "OSPF", eigrp: "EIGRP", isis: "IS-IS" };
+
 export type RoutingPeerSnapshot = {
-  protocol: "bgp" | "ospf";
+  protocol: RoutingProtocol;
   source: "snmp" | "ssh" | "gnmi";
   localInterface: string;
   localAddress: string;
   remoteAddress: string;
-  /** BGP identifier or OSPF router ID. */
+  /** BGP identifier, OSPF router ID, or IS-IS system ID. EIGRP gives none. */
   remoteId: string;
-  /** The device's own BGP identifier or OSPF router ID for this session, or empty when the source does not say. */
+  /** The device's own BGP identifier, router ID, or system ID for this session, or empty when the source does not say. */
   localId?: string;
+  /** The peer's AS. For EIGRP, the AS number both routers share. */
   remoteAs: number | null;
   /** The protocol's own word for the state: Established, Active, Full, 2-Way, … */
   state: string;
-  /** Established (BGP) or Full / 2-Way (OSPF). */
+  /** Established (BGP), Full / 2-Way (OSPF), or Up (IS-IS). An EIGRP neighbor is listed only while it is up. */
   up: boolean;
   /** The VRF (routing instance) the session is in, or empty for the default table or when the source does not say. */
   vrf?: string;
@@ -212,6 +253,10 @@ export type DeviceSnapshot = {
   interfaces: InterfaceSnapshot[];
   neighbors: NeighborSnapshot[];
   routingPeers: RoutingPeerSnapshot[];
+  /** Gateway groups and firewall pairs (#296). Absent for a device not read over SNMP: what is stored stays. */
+  redundancy?: RedundancyRead;
+  /** The access points of a wireless controller (#295). Absent for any other device, and for one that did not answer for them. */
+  accessPoints?: AccessPointSnapshot[];
   /** The device's ARP table, read only when the scan crawls neighbors or collects endpoints. Not stored itself. */
   arp: ArpEntry[];
   /** The VLANs the device has, with their names. */
@@ -363,7 +408,24 @@ function applyVrfs(interfaces: InterfaceSnapshot[], rows: Map<string, SnmpVarbin
   }
 }
 
-export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSnapshot[]> {
+/**
+ * The VRFs of a Cisco device whose agent leaves MPLS-L3VPN-STD-MIB empty
+ * (#297): CISCO-VRF-MIB, then the draft MPLS-VPN-MIB older releases have.
+ */
+async function applyCiscoVrfs(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<void> {
+  const [names, members] = await Promise.all([walkColumn(client, OID.cvVrfName), walkColumn(client, OID.cvVrfInterfaceType)]);
+  const byIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  for (const index of members.keys()) {
+    const [vrf, ifIndex] = index.split(".");
+    const item = byIndex.get(Number(ifIndex));
+    const name = asText(names.get(vrf ?? "") ?? null);
+    // IOS-XE lists VRFs of its own, such as __Platform_iVRF:_ID00_.
+    if (item && name && !name.startsWith("__")) item.vrf = vrfName(name);
+  }
+  if (names.size === 0) applyVrfs(interfaces, await walkColumn(client, OID.mplsVpnInterfaceLabelEdgeType));
+}
+
+export async function collectInterfaces(client: SnmpClient, options: { cisco?: boolean } = {}): Promise<InterfaceSnapshot[]> {
   const [descr, type, mtu, speed, phys, admin, oper, name, highSpeed, alias, ipIndex, ipMask, inetIndex, inetPrefix, stack, attached, vrfRows] = await Promise.all([
     walkColumn(client, OID.ifDescr),
     walkColumn(client, OID.ifType),
@@ -432,6 +494,7 @@ export async function collectInterfaces(client: SnmpClient): Promise<InterfaceSn
     .sort((a, b) => a.ifIndex - b.ifIndex);
   applyBundles(interfaces, attached, stack);
   applyVrfs(interfaces, vrfRows);
+  if (options.cisco && vrfRows.size === 0) await applyCiscoVrfs(client, interfaces);
   return interfaces;
 }
 
@@ -794,6 +857,8 @@ type VendorBgpTable = {
   localId: string | null;
   remoteAs: string;
   remoteId: string;
+  /** The column that names each session's VRF. With it, the sessions of every VRF are read. */
+  vrf?: string;
   /** The routing instance and the peer's address from a row's index. */
   key: (parts: number[]) => { instance: number; remote: string } | null;
 };
@@ -801,9 +866,24 @@ type VendorBgpTable = {
 /**
  * The vendors' BGP peer tables, which carry IPv6 sessions BGP4-MIB cannot.
  * The Juniper and Arista tables index every routing instance by number with no
- * name: NerdPoll reads the lowest one, the default (master) instance.
+ * name: NerdPoll reads the lowest one, the default (master) instance. Cisco's
+ * newer table names each session's VRF, so it is read whole. Its older one is
+ * for the releases without that.
  */
 const VENDOR_BGP: VendorBgpTable[] = [
+  {
+    mib: "CISCO-BGP4-MIB",
+    state: OID.cbgpPeer3State,
+    localAddr: OID.cbgpPeer3LocalAddr,
+    localId: OID.cbgpPeer3LocalIdentifier,
+    remoteAs: OID.cbgpPeer3RemoteAs,
+    remoteId: OID.cbgpPeer3RemoteIdentifier,
+    vrf: OID.cbgpPeer3VrfName,
+    key: (parts) => {
+      const remote = inetFromIndex(parts, 1);
+      return remote && remote.next === parts.length ? { instance: parts[0]!, remote: remote.address } : null;
+    },
+  },
   {
     mib: "CISCO-BGP4-MIB",
     state: OID.cbgpPeer2State,
@@ -858,11 +938,13 @@ async function collectRouterIds(client: SnmpClient): Promise<{ ospf: string; osp
 async function collectVendorBgp(client: SnmpClient, table: VendorBgpTable, interfaces: InterfaceSnapshot[], bgpId: string): Promise<RoutingPeerSnapshot[]> {
   const states = await walkColumn(client, table.state, 2000);
   if (states.size === 0) return [];
-  const [localAddr, localId, remoteAs, remoteId] = await Promise.all([
+  const none = Promise.resolve(new Map<string, SnmpVarbind["value"]>());
+  const [localAddr, localId, remoteAs, remoteId, vrfs] = await Promise.all([
     walkColumn(client, table.localAddr, 2000),
-    table.localId ? walkColumn(client, table.localId, 2000) : Promise.resolve(new Map<string, SnmpVarbind["value"]>()),
+    table.localId ? walkColumn(client, table.localId, 2000) : none,
     walkColumn(client, table.remoteAs, 2000),
     walkColumn(client, table.remoteId, 2000),
+    table.vrf ? walkColumn(client, table.vrf, 2000) : none,
   ]);
   const rows = [...states].flatMap(([index, value]) => {
     const key = table.key(index.split(".").map(Number));
@@ -870,13 +952,15 @@ async function collectVendorBgp(client: SnmpClient, table: VendorBgpTable, inter
   });
   const lowest = Math.min(...rows.map((row) => row.instance));
   return rows
-    .filter((row) => row.instance === lowest)
+    // An instance without a name could be any VRF: only the lowest is known to be the default one.
+    .filter((row) => row.instance === lowest || asText(vrfs.get(row.index) ?? null) !== "")
     .map((row) => {
+      const vrf = vrfName(asText(vrfs.get(row.index) ?? null));
       const state = asNumber(row.value) ?? 0;
       return {
         protocol: "bgp" as const,
         source: "snmp" as const,
-        localInterface: interfaceFacing(interfaces, row.remote, "")?.name ?? "",
+        localInterface: interfaceFacing(interfaces, row.remote, vrf)?.name ?? "",
         localAddress: addressValue(localAddr.get(row.index)),
         remoteAddress: row.remote,
         remoteId: idValue(remoteId.get(row.index)),
@@ -884,20 +968,125 @@ async function collectVendorBgp(client: SnmpClient, table: VendorBgpTable, inter
         remoteAs: asNumber(remoteAs.get(row.index) ?? null),
         state: BGP_STATES[state] ?? String(state),
         up: state === 6,
-        vrf: "",
+        vrf,
       };
     });
+}
+
+/** EIGRP neighbors in every VRF, from CISCO-EIGRP-MIB (#297). An agent lists a neighbor only while the adjacency is up. */
+async function collectEigrp(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<RoutingPeerSnapshot[]> {
+  const addresses = await walkColumn(client, OID.cEigrpPeerAddr, 2000);
+  if (addresses.size === 0) return [];
+  const [ifIndexes, vrfs, routerIds] = await Promise.all([
+    walkColumn(client, OID.cEigrpPeerIfIndex, 2000),
+    walkColumn(client, OID.cEigrpVpnName),
+    walkColumn(client, OID.cEigrpAsRouterId),
+  ]);
+  const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+  return [...addresses].flatMap(([index, value]) => {
+    const [vpn = "", as = ""] = index.split(".");
+    const remoteAddress = addressValue(value);
+    if (!remoteAddress) return [];
+    const own = byIfIndex.get(asNumber(ifIndexes.get(index) ?? null) ?? -1);
+    const vrf = own?.vrf || vrfName(asText(vrfs.get(vpn) ?? null));
+    return [
+      {
+        protocol: "eigrp" as const,
+        source: "snmp" as const,
+        localInterface: (own ?? interfaceFacing(interfaces, remoteAddress, vrf))?.name ?? "",
+        localAddress: "",
+        remoteAddress,
+        remoteId: "",
+        localId: idValue(routerIds.get(`${vpn}.${as}`)),
+        remoteAs: Number(as) || null,
+        state: "Up",
+        up: true,
+        vrf,
+      },
+    ];
+  });
+}
+
+const ISIS_STATES = ["", "Down", "Initializing", "Up", "Failed"];
+
+/** An IS-IS system ID as it is written: 1921.6800.1001. */
+function systemId(value: SnmpVarbind["value"] | undefined): string {
+  if (!Buffer.isBuffer(value) || value.length !== 6 || value.every((byte) => byte === 0)) return "";
+  return value.toString("hex").match(/.{4}/g)!.join(".");
+}
+
+const ISIS_TABLES = [
+  { sysId: OID.isisSysID, circuits: OID.isisCircIfIndex, state: OID.isisISAdjState, neighbor: OID.isisISAdjNeighSysID, address: OID.isisISAdjIPAddress },
+  { sysId: OID.ciiSysID, circuits: OID.ciiCircIfIndex, state: OID.ciiISAdjState, neighbor: OID.ciiISAdjNeighSysID, address: OID.ciiISAdjIPAddress },
+];
+
+async function collectSystemId(client: SnmpClient, oid: string): Promise<string> {
+  try {
+    return systemId((await client.get([oid]))[0]);
+  } catch (error) {
+    if (error instanceof SnmpTimeoutError) return "";
+    throw error;
+  }
+}
+
+/** IS-IS adjacencies from ISIS-MIB, or on Cisco from CISCO-IETF-ISIS-MIB when that is empty (#297). */
+async function collectIsis(client: SnmpClient, interfaces: InterfaceSnapshot[], cisco: boolean): Promise<RoutingPeerSnapshot[]> {
+  for (const table of cisco ? ISIS_TABLES : ISIS_TABLES.slice(0, 1)) {
+    const states = await walkColumn(client, table.state, 2000);
+    if (states.size === 0) continue;
+    const [circuits, neighbors, addressRows, own] = await Promise.all([
+      walkColumn(client, table.circuits, 2000),
+      walkColumn(client, table.neighbor, 2000),
+      walkColumn(client, table.address, 4000),
+      collectSystemId(client, table.sysId),
+    ]);
+    // A neighbor has several addresses when both families run. Its IPv4 one is the likelier to name a device.
+    const addresses = new Map<string, string>();
+    for (const [index, value] of addressRows) {
+      const key = index.split(".").slice(0, 2).join(".");
+      const address = addressValue(value);
+      if (address && ipFamily(addresses.get(key) ?? "") !== 4) addresses.set(key, address);
+    }
+    const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item]));
+    const peers = new Map<string, RoutingPeerSnapshot>();
+    for (const [index, value] of states) {
+      const state = asNumber(value) ?? 0;
+      const remoteId = systemId(neighbors.get(index));
+      const remoteAddress = addresses.get(index) ?? "";
+      if (!remoteId && !remoteAddress) continue;
+      const circuit = byIfIndex.get(asNumber(circuits.get(index.split(".")[0]!) ?? null) ?? -1);
+      const item = circuit ?? (remoteAddress ? interfaceFacing(interfaces, remoteAddress, "") : undefined);
+      // Level 1 and level 2 on one circuit are two adjacencies with the same router.
+      const key = `${item?.name} ${remoteId || remoteAddress}`;
+      if (peers.get(key)?.up) continue;
+      peers.set(key, {
+        protocol: "isis",
+        source: "snmp",
+        localInterface: item?.name ?? "",
+        localAddress: "",
+        remoteAddress,
+        remoteId,
+        localId: own,
+        remoteAs: null,
+        state: ISIS_STATES[state] ?? String(state),
+        up: state === 3,
+        vrf: item?.vrf ?? "",
+      });
+    }
+    return [...peers.values()];
+  }
+  return [];
 }
 
 /**
  * BGP4-MIB bgpPeerTable, OSPF-MIB ospfNbrTable, OSPFV3-MIB ospfv3NbrTable,
  * and the vendors' BGP peer tables for IPv6 sessions. Agents without them
  * answer with nothing. A session a vendor table and BGP4-MIB both list is
- * taken from the vendor table. All describe the default routing table only,
- * so these peers have no VRF, and the interface facing them is looked for
- * there first.
+ * taken from the vendor table. All but Cisco's newer BGP table describe the
+ * default routing table only, so these peers have no VRF, and the interface
+ * facing them is looked for there first. Then IS-IS, and EIGRP on Cisco.
  */
-export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[]): Promise<RoutingPeerSnapshot[]> {
+export async function collectRoutingPeers(client: SnmpClient, interfaces: InterfaceSnapshot[], options: { cisco?: boolean } = {}): Promise<RoutingPeerSnapshot[]> {
   const [bgpState, bgpRemote, bgpLocal, bgpAs, bgpId, ospfAddr, ospfId, ospfState, v3Address, v3State, ids] = await Promise.all([
     walkColumn(client, OID.bgpPeerState, 2000),
     walkColumn(client, OID.bgpPeerRemoteAddr, 2000),
@@ -911,7 +1100,12 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
     walkColumn(client, OID.ospfv3NbrState, 2000),
     collectRouterIds(client),
   ]);
-  const vendor = (await Promise.all(VENDOR_BGP.map((table) => collectVendorBgp(client, table, interfaces, ids.bgp)))).flat();
+  const vendor: RoutingPeerSnapshot[] = [];
+  // In order: a session Cisco's newer table has is not taken again from its older one, which has no VRF.
+  for (const sessions of await Promise.all(VENDOR_BGP.map((table) => collectVendorBgp(client, table, interfaces, ids.bgp)))) {
+    const before = new Set(vendor.map((peer) => peer.remoteAddress));
+    vendor.push(...sessions.filter((peer) => !before.has(peer.remoteAddress)));
+  }
   const vendorAddresses = new Set(vendor.map((peer) => peer.remoteAddress.toLowerCase()));
   const peers: RoutingPeerSnapshot[] = [];
   for (const [index, stateValue] of bgpState) {
@@ -971,7 +1165,8 @@ export async function collectRoutingPeers(client: SnmpClient, interfaces: Interf
       vrf: "",
     });
   }
-  return peers;
+  const [isis, eigrp] = await Promise.all([collectIsis(client, interfaces, options.cisco === true), options.cisco ? collectEigrp(client, interfaces) : []]);
+  return [...peers, ...isis, ...eigrp];
 }
 
 /** IP-MIB ipNetToMediaTable: index ifIndex.a.b.c.d, value the MAC address. */
@@ -1064,24 +1259,27 @@ export async function collectDevice(
   options: { arp?: boolean; fdb?: boolean; vlanClient?: VlanClientFactory } = {},
 ): Promise<DeviceSnapshot> {
   const system = known ?? (await collectSystem(client));
-  const interfaces = await collectInterfaces(client);
+  // Cisco is enterprise 9.
+  const cisco = system.sysObjectId.startsWith(CISCO_PREFIX);
+  const interfaces = await collectInterfaces(client, { cisco });
   const [lldp, cdp, entity, routingPeers, arp, vlans] = await Promise.all([
     collectLldp(client, interfaces),
     collectCdp(client, interfaces),
     collectEntity(client),
-    collectRoutingPeers(client, interfaces),
+    collectRoutingPeers(client, interfaces, { cisco }),
     options.arp ? collectArp(client, interfaces) : Promise.resolve([]),
     collectVlans(client, interfaces),
   ]);
   // After the VLANs: the per-VLAN read needs each port's access VLAN.
   // Cisco (enterprise 9) indexes BRIDGE-MIB per VLAN: community@vlan, or the SNMPv3 context vlan-N.
-  const perVlan = system.sysObjectId.startsWith(CISCO_PREFIX) ? options.vlanClient : undefined;
+  const perVlan = cisco ? options.vlanClient : undefined;
   const fdb = options.fdb ? await collectFdb(client, interfaces, perVlan) : undefined;
   const vendorFacts = await collectVendorFacts(client, system);
   const model = entity.model || vendorFacts?.model || identify(system.sysObjectId, system.sysDescr).model || "";
   const serial = realSerial(entity.serial) || vendorFacts?.serial || "";
+  const [redundancy, accessPoints] = await Promise.all([collectRedundancy(client, system, interfaces, serial), collectAccessPoints(client, system)]);
   return {
-    ip, ...system, ...entity, model, serial, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans,
-    ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
+    ip, ...system, ...entity, model, serial, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans, redundancy,
+    ...(accessPoints ? { accessPoints } : {}), ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
   };
 }

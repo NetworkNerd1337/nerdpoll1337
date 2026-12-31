@@ -574,7 +574,9 @@ describe("routed links", () => {
     const json = buildNetworkJson(test!.ctx.devices.forNetwork(networkId));
     expectValidNetworkJson(json);
     expect(json.links).toHaveLength(3);
-    expect(json.links).toEqual(
+    // Both routers are read at once: which was stored first, and so is end a of the subnet's link, is not decided.
+    const fromWanA = json.links.map((link) => (link.b.device === "wan-a" ? { ...link, a: link.b, b: link.a } : link));
+    expect(fromWanA).toEqual(
       expect.arrayContaining([
         { a: { device: "wan-a", interface: "GigabitEthernet0/0/0" }, b: { device: "wan-b", interface: "GigabitEthernet0/0/0" }, label: "OSPF", inferred: true },
         { a: { device: "wan-a", interface: "GigabitEthernet0/0/1" }, b: { device: "203.0.113.45", interface: "203.0.113.45" }, label: "BGP AS 64500", inferred: true },

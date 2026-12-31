@@ -963,6 +963,7 @@ export function deviceRoutes(ctx: AppContext): Router {
         ...deviceTables(ctx, id, detail),
         endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [],
         components: table === "components" ? ctx.devices.components(id) : [],
+        accessPoints: table === "accessPoints" ? ctx.devices.accessPoints(id) : [],
       });
       ctx.audit.record(req, "device.table_export", detail.device.name, `${table}: ${rows.rows.length} rows`);
       sendCsv(res, `nerdpoll-${fileStem(detail.device.name, `device-${id}`)}-${TABLE_FILE[table]}.csv`, rows);
@@ -990,6 +991,14 @@ export function deviceRoutes(ctx: AppContext): Router {
     "/:id/components",
     route((req, res) => {
       res.json({ items: ctx.devices.components(parseWith(IdParam, req.params.id)) });
+    }),
+  );
+
+  /** The access points a wireless controller manages (#295), by name. */
+  router.get(
+    "/:id/access-points",
+    route((req, res) => {
+      res.json({ items: ctx.devices.accessPoints(parseWith(IdParam, req.params.id)) });
     }),
   );
 
@@ -1204,6 +1213,8 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   vlans: "vlans",
   endpoints: "endpoints",
   components: "hardware",
+  redundancy: "redundancy",
+  accessPoints: "access-points",
 };
 
 /** GET /api/devices/:id's answer, which the MCP server's get_device (#139) gives too. */
@@ -1216,6 +1227,9 @@ export function deviceBody(ctx: AppContext, id: number, admin: boolean) {
     nerdgramConnections: ctx.consumers.drawing(detail.device.networkId).length,
     // How many hardware components ENTITY-MIB listed (#132): the page has a Hardware card when any.
     componentCount: ctx.devices.componentCount(id),
+    // How many access points it manages (#295), and how many are down: the page has a card when any.
+    accessPointCount: ctx.devices.accessPointCounts(id).total,
+    accessPointsDown: ctx.devices.accessPointCounts(id).down,
     // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
     configCount: ctx.configs.count(id),
     configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
@@ -1240,6 +1254,8 @@ function neighborsOf(detail: ReturnType<AppContext["devices"]["detail"]>) {
     remoteCapabilities: item.remote_capabilities,
     remoteIpSource: item.remote_ip_source,
     knownDeviceId: item.known_device_id,
+    // The access point it is, by its wireless controller (#295).
+    accessPoint: item.access_point,
   }));
 }
 
@@ -1248,7 +1264,7 @@ function neighborsWithNames(ctx: AppContext, detail: ReturnType<AppContext["devi
   return neighborsOf(detail).map((item) => ({ ...item, identified: (item.knownDeviceId === null && hosts?.at(detail.device.networkId, item.remoteIp)) || null }));
 }
 
-/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, and links. */
+/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, redundancy, and links. */
 function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
   return {
     interfaces: detail.interfaces.map(publicInterface),
@@ -1268,6 +1284,7 @@ function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext
       vrf: item.vrf,
       knownDeviceId: item.known_device_id,
     })),
+    redundancy: ctx.devices.redundancy(id),
     links: ctx.devices.linksOf(id),
   };
 }

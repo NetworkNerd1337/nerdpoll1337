@@ -660,7 +660,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
               <legend>Neighbor crawl</legend>
               <label className="check">
                 <input type="checkbox" checked={form.crawlNeighbors} onChange={(event) => set("crawlNeighbors", event.target.checked)} />
-                <span>Also poll CDP, LLDP, OSPF, and BGP neighbors whose address is inside the crawl scope</span>
+                <span>Also poll CDP, LLDP, and routing (OSPF, BGP, EIGRP, IS-IS) neighbors whose address is inside the crawl scope</span>
               </label>
               {form.crawlNeighbors ? (
                 <div className="form-grid gap-top">

@@ -146,9 +146,9 @@ export function roleToStore(stored: { platform: string; role: string }, identity
   if (!stored.role) return identity.role;
   if (!identity.role || !identity.platform || stored.platform === identity.platform) return stored.role;
   const former = new Set(PLATFORM_RULES.filter((rule) => rule.platform === stored.platform && rule.role).map((rule) => rule.role!));
-  // Without a role from its platform, a device had one from sysServices. A platform that gives none either knows no
-  // better: Cisco IOS that turns out to be IOS-XE keeps the role it has (#291).
-  if (former.size === 0 && !PLATFORM_RULES.some((rule) => rule.platform === identity.platform && rule.role)) return stored.role;
+  // Without a role from its platform, a device had one from sysServices. A platform that does not give this one either
+  // knows no better: Cisco IOS that turns out to be IOS-XE keeps the role it has (#291).
+  if (former.size === 0 && !PLATFORM_RULES.some((rule) => rule.platform === identity.platform && rule.role === identity.role)) return stored.role;
   const given = former.size > 0 ? former : new Set(["router", "switch"]);
   return given.has(stored.role) ? identity.role : stored.role;
 }

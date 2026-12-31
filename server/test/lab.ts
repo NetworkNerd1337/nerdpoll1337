@@ -39,6 +39,7 @@ import { startGnmiLab } from "./gnmiLab.js";
 import { createFakeNerdgram, type FakeCable, type FakeDiagnostic } from "./fakeNerdgram.js";
 import { createFakeNetbox } from "./fakeNetbox.js";
 import { FakeOidc, type FakeOidcMode, type FakeOidcUser } from "./fakeOidc.js";
+import { depthDevices } from "./depthLab.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
 
@@ -290,6 +291,10 @@ const hwSw = (swapped: boolean): FakeAgent =>
     ],
   });
 agents[HARDWARE] = hwSw(false);
+
+// Access points, redundancy, EIGRP, IS-IS, VRFs, and Cisco's other products (#294 to #297): depthLab.ts. POST /lab/depth
+// {failover: true} makes the other gateway and firewall active, {gone: true} takes an access point and a neighbor away.
+Object.assign(agents, depthDevices(LAB_COMMUNITY));
 
 // Makers' own agents (#282 to #284): devices that sysObjectID and sysDescr alone name wrongly or not in full. Each has
 // its model, version, or serial number in its maker's MIB only.
@@ -915,6 +920,12 @@ const nerdgram = createServer((req, res) => {
     if (req.method === "POST" && url === "/lab/hardware") {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { swapped?: boolean };
       agents[HARDWARE] = hwSw(body.swapped === true);
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "POST" && url === "/lab/depth") {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { failover?: boolean; gone?: boolean };
+      Object.assign(agents, depthDevices(LAB_COMMUNITY, { failover: body.failover === true, gone: body.gone === true }));
       res.end(JSON.stringify({ ok: true }));
       return;
     }

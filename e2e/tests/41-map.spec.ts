@@ -55,7 +55,7 @@ test("M6 the Map draws every network together: each device once, each link once,
   expect(await map.locator(".map-band", { hasText: "Core" }).count()).toBeGreaterThan(0);
   // The legend says what each mark means, in words as well as colour.
   await expect(page.locator(".map-legend")).toContainText("Unreachable");
-  await expect(page.locator(".map-legend")).toContainText("Inferred: OSPF, BGP, or shared subnet");
+  await expect(page.locator(".map-legend")).toContainText("Inferred: routing neighbors, or shared subnet");
 });
 
 test("M7 inferred links are dashed and the rest solid, and a port-channel is one thick line", async ({ page }) => {
