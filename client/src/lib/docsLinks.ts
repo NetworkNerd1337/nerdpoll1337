@@ -20,6 +20,7 @@ export const PAGE_DOCS = {
   cbom: "docs/cbom.md",
   settings: "docs/features.md#settings-and-outputs",
   cluster: "docs/distributed.md#the-cluster-page",
+  clusterNode: "docs/distributed.md#the-page-of-a-node",
   users: "docs/users.md",
   tokens: "docs/features.md#api-tokens",
   audit: "docs/users.md#audit-log",

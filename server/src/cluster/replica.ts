@@ -40,6 +40,7 @@ export class ChangeFeed {
   readonly #waiting = new Set<() => void>();
   readonly #timer: NodeJS.Timeout;
   #closed = false;
+  #held = false;
 
   constructor(
     private readonly db: Database,
@@ -47,7 +48,7 @@ export class ChangeFeed {
   ) {
     this.#others = this.#writesByOthers();
     this.#session = db.raw.createSession();
-    this.#timer = setInterval(() => this.cut(), everyMs);
+    this.#timer = setInterval(() => (this.#held ? undefined : this.cut()), everyMs);
     this.#timer.unref();
   }
 
@@ -71,13 +72,7 @@ export class ChangeFeed {
     if (others !== this.#others) {
       // The backup command, which writes its own audit entry: no number holds that, so the numbers start again from a whole copy.
       this.#others = others;
-      this.#stream = randomUUID();
-      this.#kept = [];
-      this.#bytes = 0;
-      this.#session.close();
-      this.#session = this.db.raw.createSession();
-      this.#seq += 1;
-      this.#wake();
+      this.restart();
       return this.#seq;
     }
     const data = this.#session.changeset();
@@ -95,6 +90,26 @@ export class ChangeFeed {
     }
     this.#wake();
     return this.#seq;
+  }
+
+  /** Number nothing new until let go, so that the HA master cannot pass the number the copies are compared at (#313). Changes are still recorded. */
+  hold(): () => void {
+    this.#held = true;
+    return () => {
+      this.#held = false;
+    };
+  }
+
+  /** Start the numbers again (#312): what the HA master holds joins up with none of them, so it takes a whole copy. */
+  restart(): void {
+    if (this.#closed) return;
+    this.#stream = randomUUID();
+    this.#kept = [];
+    this.#bytes = 0;
+    this.#session.close();
+    this.#session = this.db.raw.createSession();
+    this.#seq += 1;
+    this.#wake();
   }
 
   #wake(): void {

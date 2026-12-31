@@ -38,6 +38,24 @@
   --sev-medium-soft: #f8f1dc;
   --sev-low: #2f6f8f;
   --sev-low-soft: #d7ebf4;
+  /* The devices in the picture of the cluster (#315): a color for each kind, and how much of it each side has. */
+  --fabric-master: #1e5c86;
+  --fabric-standby: #6a4e86;
+  --fabric-slave: #1f6a78;
+  --fabric-agent: #2a6a4a;
+  --fabric-light: #ffffff;
+  --fabric-shade: #0e1a22;
+  --fabric-etch: #ffffff;
+  --fabric-screen: #0f1d26;
+  --fabric-glow: #8fe3c0;
+  --fabric-body: 92%;
+  --fabric-top: 78%;
+  --fabric-side: 74%;
+  --fabric-back: 66%;
+  --fabric-floor: rgba(47, 111, 143, 0.13);
+  --fabric-line: rgba(28, 36, 32, 0.13);
+  --fabric-under: rgba(28, 36, 32, 0.32);
+  --fabric-gloss: rgba(255, 255, 255, 0.26);
   --shadow: 0 10px 30px rgba(28, 36, 32, 0.08);
   --shadow-small: 0 1px 4px rgba(0, 0, 0, 0.12);
   /* Behind a dialog, and behind the menu on a phone. */
@@ -101,6 +119,23 @@ html[data-theme="dark"] {
   --sev-medium-soft: #2a2618;
   --sev-low: #8eb6ff;
   --sev-low-soft: #1c3048;
+  --fabric-master: #7eafd6;
+  --fabric-standby: #c6b0dd;
+  --fabric-slave: #7ec4c4;
+  --fabric-agent: #7dcaa0;
+  --fabric-light: #a8bccf;
+  --fabric-shade: #0b1016;
+  --fabric-etch: #ffffff;
+  --fabric-screen: #080d12;
+  --fabric-glow: #8fdeb4;
+  --fabric-body: 46%;
+  --fabric-top: 62%;
+  --fabric-side: 32%;
+  --fabric-back: 28%;
+  --fabric-floor: rgba(142, 182, 255, 0.12);
+  --fabric-line: rgba(142, 182, 255, 0.16);
+  --fabric-under: rgba(0, 0, 0, 0.6);
+  --fabric-gloss: rgba(255, 255, 255, 0.13);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   --shadow-small: 0 1px 4px rgba(0, 0, 0, 0.5);
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2391a0b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6'/%3E%3C/svg%3E");
@@ -6189,39 +6224,20 @@ fieldset textarea {
   margin-top: 0.25rem;
 }
 
-/* The masters over the slaves, with a line from one tier to the next. */
-.cluster-tree {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  padding: 0.75rem 0 0.25rem;
+/* The nodes: the masters, then the slaves. */
+.cluster-lists {
+  display: grid;
+  gap: 1.1rem;
+  margin-top: 1.1rem;
 }
 
 .cluster-tier {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 1rem;
-}
-
-.cluster-trunk {
-  position: relative;
-  align-self: center;
-  width: 2px;
-  height: 2.2rem;
-  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--line)));
-}
-
-.cluster-slaves {
-  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  justify-content: stretch;
-  padding-top: 1.1rem;
-  border-top: 2px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19.5rem), 1fr));
+  gap: 1.1rem;
 }
 
 .cluster-node {
@@ -6236,35 +6252,10 @@ fieldset textarea {
   min-width: 0;
 }
 
-.cluster-node-master {
-  width: min(100%, 24rem);
-  box-shadow: var(--shadow);
-}
-
-/* The HA master beside the master (#165): the same shape, held back. */
-.cluster-pair {
-  gap: 1rem 2.4rem;
-}
-
-.cluster-pair .cluster-node-master {
-  position: relative;
-}
-
-.cluster-pair .cluster-node-ha {
+/* The HA master (#165): the same shape, held back. */
+.cluster-node-ha {
   border-style: dashed;
   border-top-style: solid;
-  box-shadow: none;
-}
-
-@media (min-width: 1100px) {
-  .cluster-pair .cluster-node-ha::before {
-    content: "";
-    position: absolute;
-    right: 100%;
-    top: 2.2rem;
-    width: calc(2.4rem + 1px);
-    border-top: 2px dashed color-mix(in srgb, var(--accent) 55%, var(--line));
-  }
 }
 
 .cluster-auto {
@@ -6297,12 +6288,6 @@ fieldset textarea {
   background: var(--bg-elevated);
 }
 
-.cluster-node-slave {
-  max-width: 26rem;
-  width: 100%;
-  justify-self: center;
-}
-
 .cluster-node-offline {
   border-top-color: var(--danger);
 }
@@ -6331,8 +6316,15 @@ fieldset textarea {
   line-height: 1.3;
 }
 
-.cluster-node-name strong {
+.cluster-node-name a {
+  color: var(--ink);
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+
+.cluster-node-name a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .cluster-node dl {
@@ -6370,9 +6362,1067 @@ fieldset textarea {
 
 .cluster-node-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: auto;
+}
+
+.cluster-actions {
+  margin-top: 1.1rem;
+}
+
+/* What the last comparison of the two copies found (#313). */
+.cluster-compared {
+  --found: var(--accent);
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--found);
+  border-radius: 10px;
+}
+
+.cluster-compared-ok {
+  --found: var(--ok);
+}
+
+.cluster-compared-warn {
+  --found: var(--warn);
+}
+
+.cluster-compared-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+}
+
+.cluster-compared-head strong {
+  font-weight: 600;
+}
+
+.cluster-differ {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.45rem 1.5rem;
+}
+
+.cluster-differ li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+/* --- the cluster as an interactive picture (#315) ------------------------------ */
+
+.fabric {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.fabric:fullscreen {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.fabric-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.fabric-views,
+.fabric-shows {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fabric-shows {
+  gap: 0.4rem 1.1rem;
+  margin-left: auto;
+}
+
+.fabric-shows .check {
+  align-items: center;
+  font-size: 0.86rem;
+}
+
+.fabric-views .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.fabric-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+}
+
+.fabric:fullscreen .fabric-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.fabric-stage {
+  position: relative;
+  height: clamp(24rem, 62vh, 38rem);
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--bg-elevated), var(--bg-muted));
+}
+
+.fabric:fullscreen .fabric-stage {
+  height: auto;
+}
+
+.fabric-stage:focus-visible {
+  outline-offset: -3px;
+}
+
+.fabric-stage > svg {
+  display: block;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.fabric-dragging > svg {
+  cursor: grabbing;
+}
+
+.fabric-hint {
+  position: absolute;
+  left: 0.9rem;
+  bottom: 0.6rem;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* The floor. */
+.fabric-floor {
+  fill: url("#fabric-floor");
+}
+
+.fabric-floor-in {
+  stop-color: var(--fabric-floor);
+}
+
+.fabric-floor-out {
+  stop-color: var(--fabric-floor);
+  stop-opacity: 0;
+}
+
+.fabric-spoke,
+.fabric-ring {
+  fill: none;
+  stroke: var(--fabric-line);
+}
+
+.fabric-spoke {
+  opacity: 0.55;
+}
+
+.fabric-under {
+  fill: url("#fabric-under");
+}
+
+.fabric-under-in {
+  stop-color: var(--fabric-under);
+}
+
+.fabric-under-out {
+  stop-color: var(--fabric-under);
+  stop-opacity: 0;
+}
+
+/* A device: its color is its kind, and light falls on it from above. */
+.fabric-master {
+  --kind: var(--fabric-master);
+}
+
+.fabric-standby {
+  --kind: var(--fabric-standby);
+}
+
+.fabric-slave {
+  --kind: var(--fabric-slave);
+}
+
+.fabric-agent {
+  --kind: var(--fabric-agent);
+}
+
+.fabric-device {
+  cursor: pointer;
+}
+
+.fabric-is-bad.fabric-device .fabric-face,
+.fabric-is-bad.fabric-device .fabric-dais {
+  filter: saturate(0.2);
+}
+
+.fabric-face {
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.fabric-face-front {
+  fill: color-mix(in srgb, var(--kind) var(--fabric-body), var(--fabric-shade));
+  stroke: color-mix(in srgb, var(--kind) var(--fabric-body), var(--fabric-shade));
+}
+
+.fabric-face-top {
+  fill: color-mix(in srgb, var(--kind) var(--fabric-top), var(--fabric-light));
+  stroke: color-mix(in srgb, var(--kind) var(--fabric-top), var(--fabric-light));
+}
+
+.fabric-face-left,
+.fabric-face-right {
+  fill: color-mix(in srgb, var(--kind) var(--fabric-side), var(--fabric-shade));
+  stroke: color-mix(in srgb, var(--kind) var(--fabric-side), var(--fabric-shade));
+}
+
+.fabric-face-back {
+  fill: color-mix(in srgb, var(--kind) var(--fabric-back), var(--fabric-shade));
+  stroke: color-mix(in srgb, var(--kind) var(--fabric-back), var(--fabric-shade));
+}
+
+.fabric-gloss {
+  fill: url("#fabric-gloss");
+  pointer-events: none;
+}
+
+.fabric-gloss-in {
+  stop-color: var(--fabric-gloss);
+}
+
+.fabric-gloss-out {
+  stop-color: var(--fabric-gloss);
+  stop-opacity: 0;
+}
+
+.fabric-dais {
+  fill: color-mix(in srgb, var(--kind) 22%, var(--bg-elevated));
+  stroke: color-mix(in srgb, var(--kind) 70%, var(--bg-elevated));
+  stroke-width: 1.5;
+}
+
+.fabric-dais-side {
+  fill: color-mix(in srgb, var(--kind) 48%, var(--bg-muted));
+}
+
+.fabric-plate {
+  fill: color-mix(in srgb, var(--fabric-shade) 26%, transparent);
+}
+
+.fabric-lid {
+  fill: none;
+  stroke: color-mix(in srgb, var(--fabric-etch) 32%, transparent);
+  stroke-width: 1.5;
+}
+
+.fabric-etch {
+  fill: none;
+  stroke: var(--fabric-etch);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fabric-on-screen .fabric-etch {
+  stroke: var(--fabric-glow);
+  stroke-width: 4;
+}
+
+.fabric-screen {
+  fill: var(--fabric-screen);
+}
+
+.fabric-bay {
+  fill: color-mix(in srgb, var(--fabric-screen) 62%, transparent);
+}
+
+.fabric-jack {
+  fill: color-mix(in srgb, var(--fabric-etch) 24%, transparent);
+}
+
+.fabric-vent {
+  fill: color-mix(in srgb, var(--fabric-screen) 45%, transparent);
+}
+
+.fabric-scope {
+  fill: none;
+  stroke: color-mix(in srgb, var(--fabric-glow) 45%, transparent);
+  stroke-width: 1.2;
+}
+
+.fabric-sweep {
+  fill: color-mix(in srgb, var(--fabric-glow) 55%, transparent);
+  transform-origin: 32px 30px;
+}
+
+.fabric-led,
+.fabric-blip,
+.fabric-bar,
+.fabric-strip {
+  fill: var(--fabric-glow);
+}
+
+.fabric-bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+.fabric-bar-0 { transform: scaleY(0.45); }
+.fabric-bar-1 { transform: scaleY(0.8); }
+.fabric-bar-2 { transform: scaleY(0.6); }
+.fabric-bar-3 { transform: scaleY(1); }
+.fabric-bar-4 { transform: scaleY(0.35); }
+
+.fabric-is-bad :is(.fabric-led, .fabric-blip, .fabric-bar, .fabric-strip, .fabric-sweep),
+.fabric-is-none :is(.fabric-led, .fabric-blip, .fabric-bar, .fabric-strip, .fabric-sweep) {
+  fill: color-mix(in srgb, var(--fabric-etch) 28%, transparent);
+}
+
+.fabric-is-bad .fabric-on-screen .fabric-etch,
+.fabric-is-none .fabric-on-screen .fabric-etch {
+  stroke: color-mix(in srgb, var(--fabric-etch) 35%, transparent);
+}
+
+.fabric-is-warn :is(.fabric-led, .fabric-strip) {
+  fill: var(--peach);
+}
+
+.fabric-alarm {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+}
+
+.fabric-is-warn .fabric-alarm {
+  stroke: var(--warn);
+}
+
+.fabric-chosen {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+
+.fabric-ripple {
+  fill: none;
+  stroke: var(--kind);
+  stroke-width: 1.5;
+  opacity: 0.4;
+}
+
+.fabric-faded {
+  opacity: 0.28;
+}
+
+/* The connections. Broken, ready, and unknown ones have a line and a sign of their own, not only a color. */
+.fabric-wire {
+  --wire: var(--fabric-slave);
+  cursor: pointer;
+}
+
+.fabric-tone-work {
+  --wire: var(--fabric-slave);
+}
+
+.fabric-tone-copy {
+  --wire: var(--fabric-standby);
+}
+
+.fabric-tone-spare,
+.fabric-tone-unknown {
+  --wire: var(--ink-soft);
+}
+
+.fabric-tone-warn {
+  --wire: var(--warn);
+}
+
+.fabric-tone-down {
+  --wire: var(--danger);
+}
+
+.fabric-wire path,
+.fabric-wire-shadow,
+.fabric-sample path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.fabric-wire-shadow {
+  stroke: var(--fabric-under);
+  opacity: 0.16;
+}
+
+.fabric-wire-line {
+  stroke: var(--wire);
+}
+
+.fabric-tone-spare .fabric-wire-line {
+  stroke-dasharray: 7 7;
+  opacity: 0.7;
+}
+
+.fabric-tone-unknown .fabric-wire-line {
+  stroke-dasharray: 1 7;
+}
+
+.fabric-tone-down .fabric-wire-line {
+  stroke-dasharray: 10 8;
+}
+
+.fabric-wire-shine {
+  stroke: var(--fabric-gloss);
+  pointer-events: none;
+}
+
+.fabric-wire-halo {
+  stroke: var(--accent);
+  opacity: 0;
+}
+
+.fabric-wire.fabric-near .fabric-wire-halo {
+  opacity: 0.28;
+}
+
+.fabric-wire .fabric-wire-hit {
+  stroke: transparent;
+  stroke-width: 20;
+}
+
+.fabric-flow {
+  stroke: color-mix(in srgb, var(--fabric-etch) 82%, var(--wire));
+  stroke-dasharray: 2.5 10;
+  pointer-events: none;
+}
+
+.fabric-sign circle {
+  fill: var(--bg-elevated);
+  stroke: var(--wire);
+  stroke-width: 2;
+}
+
+.fabric-sign path {
+  stroke: var(--wire);
+  stroke-width: 2.2;
+}
+
+@keyframes fabric-flow {
+  to {
+    stroke-dashoffset: -12.5;
+  }
+}
+
+@keyframes fabric-led {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes fabric-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fabric-ripple {
+  50% {
+    opacity: 0.08;
+  }
+}
+
+.fabric-flow-slow {
+  animation: fabric-flow 2.6s linear infinite;
+}
+
+.fabric-flow-fast {
+  animation: fabric-flow 0.9s linear infinite;
+}
+
+.fabric-live .fabric-led-1 {
+  animation: fabric-led 2.2s ease-in-out infinite;
+}
+
+.fabric-live .fabric-led-2 {
+  animation: fabric-led 3.1s ease-in-out infinite;
+}
+
+.fabric-live .fabric-sweep {
+  animation: fabric-turn 5s linear infinite;
+}
+
+.fabric-ripple {
+  animation: fabric-ripple 2.4s ease-in-out infinite;
+}
+
+.fabric-ripple-1 {
+  animation-delay: 0.6s;
+}
+
+.fabric-still :is(.fabric-flow, .fabric-led, .fabric-sweep, .fabric-ripple) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fabric :is(.fabric-flow, .fabric-led, .fabric-sweep, .fabric-ripple) {
+    animation: none;
+  }
+}
+
+/* The name cards over the picture. */
+.fabric-cards {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.fabric-cards li {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.fabric-cards li:has(:is(:focus-visible, :hover)) {
+  z-index: 1;
+}
+
+.fabric-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0 0.75rem 0 0.65rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--kind);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.25;
+  text-align: left;
+  box-shadow: var(--shadow-small);
+  cursor: pointer;
+}
+
+.fabric-card:hover,
+.fabric-card[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.fabric-card[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.fabric-card.fabric-faded {
+  opacity: 0.5;
+}
+
+.fabric-card-dot {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.fabric-is-bad .fabric-card-dot {
+  border-radius: 2px;
+  background: var(--danger);
+}
+
+.fabric-is-warn .fabric-card-dot {
+  border-radius: 2px;
+  background: var(--warn);
+}
+
+.fabric-is-none .fabric-card-dot {
+  background: var(--ink-soft);
+}
+
+.fabric-card-text {
+  display: grid;
+  min-width: 0;
+}
+
+.fabric-card-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fabric-card strong {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.fabric-card-text > span {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.fabric-dot {
+  gap: 0;
+  padding: 0.25rem;
+  border-width: 1px;
+  border-radius: 999px;
+}
+
+.fabric-dot .fabric-card-text {
+  display: none;
+}
+
+.fabric-dot:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  gap: 0.45rem;
+  padding: 0.3rem 0.6rem;
+  background: var(--bg-elevated);
+}
+
+.fabric-dot:is(:hover, :focus-visible, [aria-pressed="true"]) .fabric-card-text {
+  display: grid;
+}
+
+/* Beside the picture. */
+.fabric-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border-left: 1px solid var(--line);
+  max-height: clamp(24rem, 62vh, 38rem);
+  overflow-y: auto;
+}
+
+.fabric:fullscreen .fabric-panel {
+  max-height: none;
+}
+
+.fabric-panel h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.fabric-panel p {
+  margin: 0;
+}
+
+.fabric-panel > .btn {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.fabric-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.fabric-panel-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fabric-facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.fabric-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.fabric-facts dt {
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.fabric-facts dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.fabric-list,
+.fabric-legend {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fabric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fabric-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fabric-row:hover {
+  border-color: var(--accent);
+}
+
+.fabric-row-bad {
+  border-left: 3px solid var(--danger);
+}
+
+.fabric-legend {
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.6rem 0.9rem;
+  font-size: 0.83rem;
+}
+
+.fabric-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.fabric-sample {
+  flex: none;
+  width: 2.1rem;
+}
+
+.fabric-swatch {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.1rem;
+  height: 1.7rem;
+}
+
+.fabric-swatch svg {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.fabric-panel-head .fabric-swatch {
+  width: 2.8rem;
+  height: 2.8rem;
+}
+
+.fabric-swatch-large {
+  width: 8.5rem;
+  height: 7rem;
+}
+
+.fabric-ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 1180px) {
+  .fabric-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fabric-panel {
+    max-height: none;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .fabric:fullscreen .fabric-body {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .fabric:fullscreen .fabric-panel {
+    max-height: 40vh;
+  }
+}
+
+@media (max-width: 640px) {
+  .fabric-shows {
+    margin-left: 0;
+  }
+
+  .fabric-stage {
+    height: 24rem;
+  }
+}
+
+/* --- the page of a node (#314) ------------------------------------------------- */
+
+.cluster-back {
+  margin-bottom: 0.6rem;
+}
+
+.cluster-back a {
+  text-decoration: none;
+}
+
+.cluster-back a:hover {
+  text-decoration: underline;
+}
+
+.node-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem 2rem;
+}
+
+.node-top-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.node-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.9rem 1.5rem;
+  margin: 0.6rem 0 0;
+}
+
+.node-figures dt {
+  color: var(--ink-soft);
+  font-size: 0.83rem;
+  margin-bottom: 0.15rem;
+}
+
+.node-figures dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+
+.node-grid > .card {
+  margin: 0;
+}
+
+.node-facts {
+  display: grid;
+  margin: 0.4rem 0 0;
+}
+
+.node-facts > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.7fr) minmax(0, 1.3fr);
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.node-facts > div:first-child {
+  border-top: 0;
+}
+
+.node-facts dt {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.node-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.node-facts .when {
+  white-space: normal;
+}
+
+.node-later {
+  margin: 0.7rem 0 0;
+}
+
+.node-links,
+.node-networks,
+.node-problems,
+.node-history {
+  display: grid;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.node-links li,
+.node-networks li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.node-links li:first-child,
+.node-networks li:first-child {
+  border-top: 0;
+}
+
+.node-links li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.7rem;
+}
+
+.node-networks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+}
+
+.node-problems {
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+.node-problems li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.3rem 0.9rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.node-problems .pill {
+  justify-self: start;
+}
+
+/* What happened, along a line. */
+.node-history li {
+  --tone: var(--accent);
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+  padding: 0.6rem 0 0.6rem 1.7rem;
+}
+
+.node-history li::before {
+  content: "";
+  position: absolute;
+  left: 0.4rem;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+
+.node-history li:first-child::before {
+  top: 1rem;
+}
+
+.node-history li:last-child::before {
+  bottom: auto;
+  height: 1rem;
+}
+
+.node-history li:only-child::before {
+  display: none;
+}
+
+.node-history li::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.8rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 3px solid var(--tone);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+}
+
+.node-history .node-event-ok {
+  --tone: var(--ok);
+}
+
+.node-history .node-event-bad {
+  --tone: var(--danger);
+}
+
+.node-history .node-event-warn {
+  --tone: var(--warn);
+}
+
+.node-event-what {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.node-event-what strong {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .node-problems li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .node-problems li > span:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 /* The nodes that poll a network (#163), on its form. */

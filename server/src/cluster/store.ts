@@ -38,7 +38,16 @@ export type NodeRow = {
   /** Whether the webhooks were told that it is offline (#166). */
   told_offline: number;
   kind: NodeKind;
+  /** What it last said about itself (#314), as JSON. */
+  facts: string;
 };
+
+/** What happens to a node, for its history (#314). */
+export type NodeEventKind = "joined" | "replaced" | "started" | "offline" | "back" | "updated" | "renamed" | "master" | "standby" | "copied" | "compared";
+export type NodeEvent = { at: string; kind: NodeEventKind; detail: string };
+
+/** How much of its history a node keeps. */
+const KEEP_EVENTS = 200;
 
 export type JoinTokenRow = {
   id: string;
@@ -169,6 +178,21 @@ export class ClusterStore {
     this.db.run("UPDATE cluster_nodes SET address = ? WHERE id = ?", [address, id]);
   }
 
+  setFacts(id: string, facts: string): void {
+    this.db.run("UPDATE cluster_nodes SET facts = ? WHERE id = ?", [facts, id]);
+  }
+
+  /** Add to a node's history. The oldest entries go when there are many. */
+  event(nodeId: string, kind: NodeEventKind, detail = "", at = nowIso()): void {
+    this.db.run("INSERT INTO cluster_events (node_id, at, kind, detail) VALUES (?, ?, ?, ?)", [nodeId, at, kind, detail.slice(0, 500)]);
+    this.db.run("DELETE FROM cluster_events WHERE node_id = ? AND id <= (SELECT id FROM cluster_events WHERE node_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)", [nodeId, nodeId, KEEP_EVENTS]);
+  }
+
+  /** A node's history, newest first. */
+  events(nodeId: string): NodeEvent[] {
+    return this.db.all<NodeEvent>("SELECT at, kind, detail FROM cluster_events WHERE node_id = ? ORDER BY at DESC, id DESC", [nodeId]);
+  }
+
   setToldOffline(id: string, told: boolean): void {
     this.db.run("UPDATE cluster_nodes SET told_offline = ? WHERE id = ?", [told ? 1 : 0, id]);
   }
@@ -176,7 +200,7 @@ export class ClusterStore {
   /** Another machine is this node from now on: the old one's key is good for nothing any more. */
   replaceNode(id: string, publicKeyHash: string, version: string, kind: NodeKind = ""): void {
     const now = nowIso();
-    this.db.run("UPDATE cluster_nodes SET public_key_sha256 = ?, version = ?, last_seen_at = ?, joined_at = ?, kind = ? WHERE id = ?", [publicKeyHash, version, now, now, kind, id]);
+    this.db.run("UPDATE cluster_nodes SET public_key_sha256 = ?, version = ?, last_seen_at = ?, joined_at = ?, kind = ?, facts = '' WHERE id = ?", [publicKeyHash, version, now, now, kind, id]);
   }
 
   removeNode(id: string): void {

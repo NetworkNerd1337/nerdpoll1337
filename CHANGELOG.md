@@ -19,6 +19,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** Arista MLAG pairs over SSH: the domain, which switch is the primary, the peer link, and the port-channels both share. For a switch polled over SNMP, set **SSH neighbors for SNMP devices** to **Always**. See [Redundancy](docs/discovery.md#redundancy).
 - **Added:** VLANs, VRFs, and port-channels of H3C and HPE Comware, Fortinet, and MikroTik devices polled over SSH alone, and every interface, not only those with an address. A read-only account that is limited to certain commands needs the new ones in [Command sets](docs/discovery.md#command-sets).
 - **Added:** VRRP groups and IS-IS neighbors over gNMI, and the addresses of VLAN interfaces.
+- **Added:** an interactive picture of a cluster on the **Cluster** page, in 3-D and 2-D: each node as the device it is, and every connection as it is now. Turn it, zoom it, and choose a node or a connection to see more. See [The picture of the cluster](docs/distributed.md#the-picture-of-the-cluster).
+- **Added:** a page for each node of a cluster, with all its IP addresses, what it runs on, how long it has run, its latest warnings and errors, and its history in the cluster. See [The page of a node](docs/distributed.md#the-page-of-a-node).
+- **Added:** **Compare the copies** and **Copy again** for the two masters of a cluster. The first says whether the HA master's copy is the same as the master's, and the second makes a whole new one. See [Compare the copies, or copy again](docs/distributed.md#compare-the-copies-or-copy-again).
+- **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30

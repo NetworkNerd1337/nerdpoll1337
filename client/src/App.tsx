@@ -10,6 +10,7 @@ import { CbomPage } from "./pages/Cbom";
 import { ChecksPage } from "./pages/Checks";
 import { ChangesPage } from "./pages/Changes";
 import { ClusterPage } from "./pages/Cluster";
+import { ClusterNodePage } from "./pages/ClusterNode";
 import { ConfigurationsPage } from "./pages/Configurations";
 import { CredentialsPage } from "./pages/Credentials";
 import { CryptoPage } from "./pages/Crypto";
@@ -105,6 +106,7 @@ export function App() {
             <Route path="/credentials" element={<CredentialsPage />} />
             <Route path="/mibs" element={<MibsPage />} />
             <Route path="/cluster" element={<ClusterPage />} />
+            <Route path="/cluster/nodes/:id" element={<ClusterNodePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/settings" element={<Gate admin><SettingsPage /></Gate>} />
             <Route path="/users" element={<Gate admin><UsersPage /></Gate>} />

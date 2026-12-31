@@ -32,7 +32,20 @@ export function redact(value: unknown, depth = 0): unknown {
   return value;
 }
 
+/** The last warnings and errors, for a node's page in a cluster (#314): what was printed, after the same redaction. */
+const KEPT = 20;
+const kept: { at: string; level: "warn" | "error"; text: string }[] = [];
+
+export const recentProblems = (): { at: string; level: "warn" | "error"; text: string }[] => [...kept];
+
+function keep(level: "warn" | "error", message: string, fields?: Record<string, unknown>): void {
+  const more = Object.entries(fields ? (redact(fields) as Record<string, unknown>) : {}).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  kept.push({ at: new Date().toISOString(), level, text: [message, more.join(", ")].filter(Boolean).join(" · ").slice(0, 400) });
+  if (kept.length > KEPT) kept.shift();
+}
+
 function write(level: Level, message: string, fields?: Record<string, unknown>): void {
+  if (level === "warn" || level === "error") keep(level, message, fields);
   if (silent || ORDER[level] < threshold) return;
   const line = JSON.stringify({
     time: new Date().toISOString(),

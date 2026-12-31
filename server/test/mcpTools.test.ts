@@ -280,7 +280,8 @@ describe("MCP tools that read", () => {
 
     // Every tool that reads is one of these, or is in mcp.test.ts: a new one needs its row.
     const inStoreTests = TOOLS.slice(0, 13).map((tool) => tool.name);
-    expect([...answers.keys(), ...inStoreTests].sort()).toEqual(TOOLS.filter((tool) => !tool.effect?.changes).map((tool) => tool.name).sort());
+    // get_cluster_node needs a cluster, so its call is at the end of this file.
+    expect([...answers.keys(), ...inStoreTests, "get_cluster_node"].sort()).toEqual(TOOLS.filter((tool) => !tool.effect?.changes).map((tool) => tool.name).sort());
     for (const [name, answer] of answers) for (const secret of [...SECRETS, ...Object.values(tokens)]) expect(JSON.stringify(answer).includes(secret), `${name} holds ${secret.slice(0, 12)}…`).toBe(false);
 
     // A read is not in the audit log: the session is.
@@ -477,6 +478,10 @@ describe("MCP on an HA master in standby", () => {
     await inStep(first, second);
     const client = await connect(second.app.app, secret);
     expect((await client.call("list_networks")).isError).toBe(false);
+    const { id } = second.app.ctx.cluster.status().node!;
+    const node = await client.call("get_cluster_node", { id });
+    expect(data(node)).toMatchObject({ node: { name: "poller2", self: true }, facts: { cpus: expect.any(Number) }, links: [{ to: id, kind: "copy" }], problems: expect.any(Array), history: expect.any(Array) });
+    expect(JSON.stringify(node)).not.toContain(secret);
     const refused = await client.call("create_network", { name: "Branch", targets: "198.51.100.1", snmpCredentialIds: [1] });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toBe(second.app.ctx.cluster.elsewhere);

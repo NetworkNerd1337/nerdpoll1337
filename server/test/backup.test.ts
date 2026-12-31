@@ -242,7 +242,7 @@ describe("verify-backup", () => {
       db.exec("DROP TABLE feed_deliveries; DROP TABLE feeds");
       db.exec("ALTER TABLE networks DROP COLUMN gnmi_mode; ALTER TABLE networks DROP COLUMN gnmi_port; ALTER TABLE networks DROP COLUMN gnmi_credential_ids");
       db.exec("ALTER TABLE consumers DROP COLUMN combined_name; ALTER TABLE consumers DROP COLUMN combined_network_ids");
-      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= 18; ALTER TABLE networks DROP COLUMN poll_nodes; ALTER TABLE devices DROP COLUMN polled_node; DROP TABLE cluster; DROP TABLE cluster_nodes; DROP TABLE cluster_join_tokens; DROP TABLE cluster_replica`);
+      db.exec(`DROP TABLE key_material; DROP TABLE server_presence; DELETE FROM schema_migrations WHERE id >= 18; ALTER TABLE networks DROP COLUMN poll_nodes; ALTER TABLE devices DROP COLUMN polled_node; DROP TABLE cluster_events; DROP TABLE cluster; DROP TABLE cluster_nodes; DROP TABLE cluster_join_tokens; DROP TABLE cluster_replica`);
       db.exec("DROP TABLE crypto_network_plans; DROP TABLE crypto_device_plans; DROP TABLE crypto_snapshots; DROP TABLE crypto_imports");
       db.exec("DROP TABLE ai_settings; DROP TABLE ai_providers; DROP TABLE ai_runs; DROP TABLE ai_identities");
       db.exec("DROP TABLE agent_installs; DROP TABLE answering_hosts");
@@ -256,7 +256,7 @@ describe("verify-backup", () => {
       for (const column of ["all_networks", "network_ids", "sites"]) db.exec(`ALTER TABLE webhooks DROP COLUMN ${column}`);
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(69);
+    expect(LATEST).toBe(70);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);
