@@ -11,7 +11,9 @@ import {
   macOf,
   neighbor,
   numberOf,
+  pathOf,
   port,
+  prefixOf,
   textOf,
   type ControllerApi,
   type ControllerClient,
@@ -39,8 +41,6 @@ export const UNIFI_CALLS = {
 } as const;
 
 const PAGE = 200;
-
-const at = (path: string, ids: Record<string, string>) => path.replace(/\{(\w+)\}/g, (_all, key: string) => encodeURIComponent(ids[key] ?? ""));
 
 export function unifiApi(reader: ControllerReader): ControllerApi {
   /** Every item of a list the official API gives in pages. */
@@ -78,19 +78,19 @@ export function unifiApi(reader: ControllerReader): ControllerApi {
     },
 
     async read(scope, options) {
-      const listed = await all(at(UNIFI_CALLS.devices, { site: scope.id }));
+      const listed = await all(pathOf(UNIFI_CALLS.devices, { site: scope.id }));
       const reference = scope.aliases[0] ?? "";
-      const details = await own(at(UNIFI_CALLS.details, { site: reference }));
+      const details = await own(pathOf(UNIFI_CALLS.details, { site: reference }));
       let clients: Json[] = [];
       if (!details) {
         options.log(`${scope.name}: the console does not give this key its port details. NerdPoll stores the ports' states, and no names, neighbors, or endpoints.`);
       } else if (options.endpoints) {
-        const read = await own(at(UNIFI_CALLS.clients, { site: reference }));
+        const read = await own(pathOf(UNIFI_CALLS.clients, { site: reference }));
         if (!read) options.log(`${scope.name}: the console does not let this key read the hosts on its ports.`);
         clients = read ?? [];
       }
       const byMac = new Map((details ?? []).map((item) => [macOf(item.mac), item]));
-      const extra = details ? [] : await eachOf(listed, 4, async (item) => asObject((await reader.get(at(UNIFI_CALLS.device, { site: scope.id, device: textOf(item.id) }))).data));
+      const extra = details ? [] : await eachOf(listed, 4, async (item) => asObject((await reader.get(pathOf(UNIFI_CALLS.device, { site: scope.id, device: textOf(item.id) }))).data));
       return { devices: unifiDevices(scope, listed, byMac, extra, clients), scopes: [scope.id] };
     },
   };
@@ -155,14 +155,6 @@ function roleOf(item: Json, detail: Json): string {
   if (features.includes("gateway")) return "firewall";
   if (features.includes("accesspoint")) return "wireless";
   return features.includes("switching") ? "switch" : "";
-}
-
-/** The prefix a dotted mask stands for, or 32. */
-function prefixOf(mask: unknown): number {
-  const octets = textOf(mask).split(".").map(Number);
-  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return 32;
-  const bits = octets.map((octet) => octet.toString(2).padStart(8, "0")).join("");
-  return /^1*0*$/.test(bits) ? bits.indexOf("0") === -1 ? 32 : bits.indexOf("0") : 32;
 }
 
 type SiteNetwork = { name: string; vlan: number | null; address: string; prefix: number };

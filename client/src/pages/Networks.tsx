@@ -444,7 +444,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
       </label>
       <p className="muted small">
         {controller
-          ? `Asks the ${controller.name} controller for its wired clients, with the port and the IP address it knows for each. `
+          ? `Asks ${controller.name} for the wired clients it knows, with the port and the IP address of each. `
           : "Reads each switch's forwarding table over SNMP, SSH, or gNMI, however the switch is polled, and the ARP and IPv6 neighbor tables for the hosts' IP addresses. Ports with a neighbor, trunks, and port-channels are left out. "} MAC and IP addresses of people&apos;s computers and phones are personal data in some places: collect them only
         where you may. Settings says how many are kept and for how long.
       </p>
@@ -484,7 +484,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
           </Field>
           <Field
             label="Site"
-            hint={controller ? `Given to devices found here. Empty gives each its ${controller.name} ${form.kind === "meraki" ? "network" : "site"}.` : isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : form.kind === "gcp" ? "region or zone" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
+            hint={controller ? `Given to devices found here. Empty gives each its ${controller.place}.` : isCloud ? `Given to resources found here. Empty gives each its ${form.kind === "azure" ? "Azure location" : form.kind === "gcp" ? "region or zone" : "region"}.` : "Given to devices found here. Shown in NerdGram."}
           >
             <input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={80} />
           </Field>

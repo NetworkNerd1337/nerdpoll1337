@@ -2,7 +2,8 @@
 // gives JSON as the real ones do, the key is checked, lists come in pages, and anything the products hold that NerdPoll
 // must not keep (an access point's sign-in key) is in the answers, so a test can look for it. The labs of the acceptance
 // guide use the same ones. Field names follow Ubiquiti's and Meraki's published API and recorded answers.
-import type { ControllerGet, ControllerRequest, ControllerResponse } from "../src/controllers/http.js";
+import type { ControllerGet, ControllerRequest, ControllerResponse, ControllerSignIn } from "../src/controllers/http.js";
+import { campusGet, campusSignIn, fakeCampus, type FakeCampus } from "./fakeCampusControllers.js";
 
 export const LAB_UNIFI_URL = "https://unifi.example.com";
 export const LAB_UNIFI_KEY = "placeholder-unifi-api-key-0001";
@@ -198,6 +199,9 @@ export function labMerakiOrganizations(): MerakiOrganization[] {
 
 export type FakeControllers = {
   get: ControllerGet;
+  signIn: ControllerSignIn;
+  /** Mist, Aruba Central, and Catalyst Center (#307). */
+  campus: FakeCampus;
   /** Every request, as its path and query. */
   calls: string[];
   unifi: UnifiSite[];
@@ -210,13 +214,20 @@ export type FakeControllers = {
   pageSize: number;
 };
 
-/** Both controllers in one. A host that is neither of them does not exist. */
+/** Every controller in one. A host that is none of them does not exist. */
 export function fakeControllers(): FakeControllers {
-  const fake: FakeControllers = { calls: [], unifi: labUnifiSites(), meraki: labMerakiOrganizations(), refuseDetails: false, slowDown: 0, pageSize: 2, get: async (request) => {
+  const nowhere = () => Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
+  const fake: FakeControllers = { campus: fakeCampus(), signIn: async (request) => {
+    const answer = campusSignIn(fake.campus, request);
+    if (!answer) throw nowhere();
+    return answer;
+  }, calls: [], unifi: labUnifiSites(), meraki: labMerakiOrganizations(), refuseDetails: false, slowDown: 0, pageSize: 2, get: async (request) => {
     fake.calls.push(`${request.url.host}${request.url.pathname}${request.url.search}`);
     if (request.url.origin === LAB_UNIFI_URL) return unifi(fake, request);
     if (request.url.origin === LAB_MERAKI_URL) return meraki(fake, request);
-    throw Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" });
+    const answer = campusGet(fake.campus, request);
+    if (!answer) throw nowhere();
+    return answer;
   } };
   return fake;
 }

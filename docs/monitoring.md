@@ -103,7 +103,7 @@ The first lines look like this:
 # HELP nerdpoll_build_info The running NerdPoll's version, git commit, and install type.
 # TYPE nerdpoll_build_info gauge
 nerdpoll_build_info{version="1.8.0",commit="",install="docker"} 1
-# HELP nerdpoll_network_info Each network and its kind: devices, unifi, meraki, aws, azure, or gcp.
+# HELP nerdpoll_network_info Each network and its kind: devices, unifi, meraki, mist, aruba_central, catalyst_center, aws, azure, or gcp.
 # TYPE nerdpoll_network_info gauge
 nerdpoll_network_info{network="AWS prod",kind="aws"} 1
 nerdpoll_network_info{network="HQ devices",kind="devices"} 1
@@ -122,7 +122,7 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 | `nerdpoll_build_info` | gauge | `version`, `commit`, `install` | Always 1. The running version, its git commit (empty when not set at build time), and `docker` or `node`. |
 | `nerdpoll_https_enabled` | gauge | | 1 while NerdPoll takes [HTTPS](https.md) only, 0 on plain HTTP. |
 | `nerdpoll_https_certificate_expiry_timestamp_seconds` | gauge | `fingerprint`, `subject` | When NerdPoll's own certificate expires. Missing without one. |
-| `nerdpoll_network_info` | gauge | `network`, `kind` | Always 1, one per network. `kind` is `devices`, `unifi`, `meraki`, `aws`, `azure`, or `gcp`. Join on `network` to split other metrics by kind. |
+| `nerdpoll_network_info` | gauge | `network`, `kind` | Always 1, one per network. `kind` is `devices`, `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`. Join on `network` to split other metrics by kind. |
 
 ### Devices and scans
 
@@ -139,7 +139,7 @@ Times are in seconds since 1970. A metric about the last scan, sync, or delivery
 
 ### Cloud reads
 
-These count [controllers](controllers.md) too. `provider` is `unifi`, `meraki`, `aws`, `azure`, or `gcp`.
+These count [controllers](controllers.md) too. `provider` is `unifi`, `meraki`, `mist`, `aruba_central`, `catalyst_center`, `aws`, `azure`, or `gcp`.
 
 | Metric | Type | Labels | What it is |
 | --- | --- | --- | --- |

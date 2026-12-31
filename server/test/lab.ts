@@ -743,8 +743,8 @@ const awsApi = fakeAwsFactory([labAwsAccount()]);
 const azureApi = fakeAzureFactory([labAzureTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
-// A UniFi console and the Meraki dashboard (see fakeControllers.ts).
-const controllerGet = fakeControllers().get;
+// A UniFi console, the Meraki dashboard, Mist, Aruba Central, and Catalyst Center (see fakeControllers.ts).
+const { get: controllerGet, signIn: controllerSignIn } = fakeControllers();
 // Crypto scans (#88): TLS servers on 127.0.0.1 answer for HQ's devices (see cryptoLab.ts); every other address answers nothing.
 const cryptoLab = await startCryptoLab();
 // gNMI (#155): fake gNMI devices on 127.0.0.1 answer for 198.51.100.231 (TLS) and 198.51.100.232 (plain text); see gnmiLab.ts.
@@ -769,6 +769,7 @@ const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   azureApi,
   gcpApi,
   controllerGet,
+  controllerSignIn,
   aiApi: httpAiFactory({ hosts: { anthropic: `${LAB_AI}/ai-cloud/anthropic`, openai: `${LAB_AI}/ai-cloud/openai`, xai: `${LAB_AI}/ai-cloud/xai` } }),
 });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);

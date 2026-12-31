@@ -1,6 +1,6 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
-import { isController, type ControllerKind } from "../controllers/products.js";
+import { CONTROLLERS, isController, type ControllerKind } from "../controllers/products.js";
 import { credentialProtection } from "../crypto/known.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
@@ -120,7 +120,7 @@ export type ResolvedCredential =
       tlsServerName: string;
       plaintext: boolean;
     }
-  | { id: number; name: string; kind: ControllerKind; url: string; apiKey: string; caCertificate: string; tlsServerName: string };
+  | { id: number; name: string; kind: ControllerKind; url: string; /** The client ID or user name, for a product that has one (#307). */ username: string; /** The key, the token, the client secret, or the password. */ secret: string; caCertificate: string; tlsServerName: string };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -362,7 +362,10 @@ export class CredentialStore {
         };
       case "unifi":
       case "meraki":
-        return { id, name: row.name, kind: row.kind, url: row.controller_url, apiKey: read("secret") ?? "", caCertificate: row.gnmi_ca, tlsServerName: row.gnmi_server_name };
+      case "mist":
+      case "aruba_central":
+      case "catalyst_center":
+        return { id, name: row.name, kind: row.kind, url: row.controller_url, username: row.username, secret: read("secret") ?? "", caCertificate: row.gnmi_ca, tlsServerName: row.gnmi_server_name };
     }
   }
 }
@@ -405,7 +408,7 @@ function validateComplete(row: CredentialRow): void {
   }
   if (isController(row.kind)) {
     if (!row.controller_url) httpFail("invalid", "url: Enter the controller's address.");
-    if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the API key.");
+    if (!row.secret_enc) httpFail("invalid", `secrets.secret: Enter the ${CONTROLLERS[row.kind].secret}.`);
     return;
   }
   if (row.kind === "gnmi") {

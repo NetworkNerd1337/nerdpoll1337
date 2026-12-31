@@ -856,13 +856,13 @@ export class DeviceStore {
 
   /**
    * Remove the devices a controller no longer has: those last in one of the scopes that were read in full, and in none of
-   * what the scan read. After every scope is read, so that a device that moved to another one is not taken for gone.
+   * what the scan read; or in any scope, when `scopes` is null. After every scope is read, so that a device that moved to another one is not taken for gone.
    */
-  removeGoneFromController(networkId: number, product: ControllerKind, scopes: string[], seen: ReadonlySet<string>): number {
-    const whole = new Set(scopes);
+  removeGoneFromController(networkId: number, product: ControllerKind, scopes: string[] | null, seen: ReadonlySet<string>): number {
+    const whole = scopes && new Set(scopes);
     const gone = this.db
       .all<{ id: number; controller_id: string; controller_scope: string }>("SELECT id, controller_id, controller_scope FROM devices WHERE network_id = ? AND polled_via = ?", [networkId, product])
-      .filter((row) => whole.has(row.controller_scope) && !seen.has(row.controller_id));
+      .filter((row) => (!whole || whole.has(row.controller_scope)) && !seen.has(row.controller_id));
     this.db.transaction(() => {
       for (const row of gone) this.db.run("DELETE FROM devices WHERE id = ?", [row.id]);
     });

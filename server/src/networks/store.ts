@@ -76,7 +76,7 @@ export type NetworkInput = {
   kind: NetworkKind;
   /** The credential a cloud network reads its account with, or a controller's network its controller (#305). */
   cloudCredentialId: number | null;
-  /** What to read, one per line: regions, subscriptions, projects, UniFi sites, or Meraki organizations and networks. */
+  /** What to read, one per line: regions, subscriptions, projects, or a controller's sites or organizations. */
   cloudScope: string;
   /** Add virtual machines to a cloud network, not only network resources. */
   includeInstances: boolean;

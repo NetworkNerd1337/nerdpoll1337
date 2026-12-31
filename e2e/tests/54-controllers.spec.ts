@@ -69,7 +69,7 @@ test("D46 Add UniFi and Add Meraki take an API key that is never shown again, as
   await row.getByRole("button", { name: "Edit" }).click();
   await expect(modal.getByLabel("API key")).toHaveAttribute("placeholder", "Stored. Leave empty to keep it.");
   await modal.getByLabel("Console address").fill("https://elsewhere.example.com");
-  await expect(modal).toContainText("Enter the key again");
+  await expect(modal).toContainText("Enter the API key again: NerdPoll sends a stored one only to the address it was saved for.");
   await modal.getByRole("button", { name: "Save credential" }).click();
   await expect(modal.locator(".banner-error")).toContainText("Enter the API key again");
   await page.keyboard.press("Escape");

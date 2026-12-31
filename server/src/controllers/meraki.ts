@@ -1,21 +1,23 @@
 import type { InterfaceSnapshot, NeighborSnapshot } from "../discovery/collect.js";
 import type { RedundancySnapshot } from "../discovery/redundancy.js";
 import { isVlanId, normalizeVlanList, parseVlanList, type VlanSnapshot } from "../discovery/vlans.js";
-import { ControllerError, type ControllerReader } from "./http.js";
+import type { ControllerReader } from "./http.js";
 import {
   asList,
   asObject,
+  chooseParts,
   eachOf,
   emptySnapshot,
   ipOf,
   macOf,
   neighbor,
   numberOf,
+  optionally,
+  pathOf,
   port,
   textOf,
   type ControllerApi,
   type ControllerDevice,
-  type ControllerScope,
   type Json,
 } from "./model.js";
 
@@ -48,8 +50,6 @@ const CLIENT_SECONDS = 86_400;
 
 const ROLES: Record<string, string> = { appliance: "firewall", switch: "switch", wireless: "wireless", wirelessController: "wireless", cellularGateway: "router", secureConnect: "firewall", campusGateway: "wireless" };
 
-const at = (path: string, ids: Record<string, string>) => path.replace(/\{(\w+)\}/g, (_all, key: string) => encodeURIComponent(ids[key] ?? ""));
-
 /** The next page's address in a Link header, or "". */
 export function nextPage(link: string | undefined): string {
   for (const part of (link ?? "").split(/,\s*(?=<)/)) {
@@ -63,7 +63,7 @@ export function merakiApi(reader: ControllerReader): ControllerApi {
   const all = async (call: keyof typeof MERAKI_CALLS, ids: Record<string, string> = {}, query: Record<string, string | number> = {}): Promise<Json[]> => {
     const perPage = PER_PAGE[call];
     const out: Json[] = [];
-    let answer = await reader.get(at(MERAKI_CALLS[call], ids), { ...query, ...(perPage ? { perPage } : {}) });
+    let answer = await reader.get(pathOf(MERAKI_CALLS[call], ids), { ...query, ...(perPage ? { perPage } : {}) });
     for (let page = 1; ; page++) {
       // The newer lists give {items, meta}, the older ones the list itself.
       const items = Array.isArray(answer.data) ? answer.data : asObject(answer.data).items;
@@ -74,15 +74,7 @@ export function merakiApi(reader: ControllerReader): ControllerApi {
     }
   };
 
-  /** A list some organizations and networks do not have: null when the dashboard says so. */
-  const optional = async (call: keyof typeof MERAKI_CALLS, ids: Record<string, string>, query: Record<string, string | number> = {}): Promise<Json[] | null> => {
-    try {
-      return await all(call, ids, query);
-    } catch (error) {
-      if (error instanceof ControllerError && [400, 403, 404].includes(error.status)) return null;
-      throw error;
-    }
-  };
+  const optional = (call: keyof typeof MERAKI_CALLS, ids: Record<string, string>, query: Record<string, string | number> = {}) => optionally(() => all(call, ids, query));
 
   return {
     async scopes() {
@@ -90,34 +82,7 @@ export function merakiApi(reader: ControllerReader): ControllerApi {
     },
 
     /** A line is an organization, or an organization and one of its networks: `Example Inc / Branch 1`. */
-    async choose(lines, scopes) {
-      const chosen = new Map<string, ControllerScope>();
-      const unknown: string[] = [];
-      const networks = new Map<string, Json[]>();
-      const same = (item: { id?: unknown; name?: unknown }, text: string) => textOf(item.id) === text || textOf(item.name).toLowerCase() === text.toLowerCase();
-      for (const line of lines) {
-        const whole = scopes.find((scope) => same(scope, line));
-        if (whole) {
-          chosen.set(whole.id, whole);
-          continue;
-        }
-        // The organization's own name can have a slash in it.
-        const owner = scopes.find((scope) => [scope.name, scope.id].some((name) => name && line.toLowerCase().startsWith(name.toLowerCase()) && /^\s*\/\s*\S/.test(line.slice(name.length))));
-        const start = owner ? (line.toLowerCase().startsWith(owner.name.toLowerCase()) && owner.name ? owner.name.length : owner.id.length) : 0;
-        const wanted = line.slice(start).replace(/^\s*\/\s*/, "").trim();
-        if (owner && !networks.has(owner.id)) networks.set(owner.id, await all("networks", { organization: owner.id }));
-        const network = owner && networks.get(owner.id)!.find((item) => same(item, wanted));
-        if (!owner || !network) {
-          unknown.push(line);
-          continue;
-        }
-        const before = chosen.get(owner.id);
-        // The whole organization was asked for too.
-        if (before && !before.only) continue;
-        chosen.set(owner.id, { ...owner, only: [...(before?.only ?? []), textOf(network.id)] });
-      }
-      return { chosen: [...chosen.values()], unknown };
-    },
+    choose: (lines, scopes) => chooseParts(lines, scopes, async (scope) => (await all("networks", { organization: scope.id })).map((item) => ({ id: textOf(item.id), name: textOf(item.name) }))),
 
     async read(scope, options) {
       const ids = { organization: scope.id };

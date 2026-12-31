@@ -24,7 +24,7 @@ Problems you may meet when starting NerdPoll, signing in, scanning, or sending d
   - [SSH neighbor collection](#ssh-neighbor-collection)
   - [gNMI](#gnmi)
   - [A scan waits or does not start](#a-scan-waits-or-does-not-start)
-  - [UniFi and Meraki scans](#unifi-and-meraki-scans)
+  - [Controller scans](#controller-scans)
   - [AWS scans](#aws-scans)
   - [Azure scans](#azure-scans)
   - [GCP scans](#gcp-scans)
@@ -265,15 +265,18 @@ These appear in the scan log, and as the result of **Test** on a gNMI credential
 | Scheduled scans do not run | The schedule is off, or the scheduler is. It checks every 30 seconds. | Check that the network's schedule is on and has a next run time, and that `NERDPOLL_SCHEDULER` is not `off`. |
 | `Starting a scan needs an administrator.` | Viewers can start and cancel scans only when an administrator allows it. | Turn on **Let viewers (non-admin users) start and cancel scans** in **Settings & outputs**. |
 
-### UniFi and Meraki scans
+### Controller scans
 
-**Test** on the credential lists what the key can read. A site or organization that cannot be read keeps the devices found there before. The scan fails only when none can be read.
+These are the scans of [network controllers](controllers.md): UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center. **Test** on the credential lists what it can read. A site or organization that cannot be read keeps the devices found there before. The scan fails only when none can be read.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `<host> refused the API key (HTTP 401).` | The key is wrong, or was revoked. | Make a new key and edit the credential. |
+| `<host> refused the API key (HTTP 401).`<br>The same with `the API token`, `the API client`, or `the user` | It is wrong, or was revoked. For Meraki, Mist, and Aruba Central, the **Region** can also be another one than the account's. | Check the region, then make a new one and edit the credential. |
 | `<host> does not let the API key read this (HTTP 403).` | The account behind the key has no access to that site or organization, or API access is off for the Meraki organization. | Give it read access, or name only the sites it can read on the network. |
-| `<host>: its certificate is not trusted (...)` | The console made its own certificate. | Paste it into the credential. See [The console's certificate](controllers.md#the-consoles-certificate). |
+| `This release of Catalyst Center does not say which site a device is in, ...` | It is older than 2.3.7.6, or the user may not read the sites. | NerdPoll reads every device, without its site. Update Catalyst Center to have them. |
+| `Catalyst Center does not give the wired hosts. ...` | It is older than 2.3.7. | The same. |
+| `Central does not give the ... of some devices.` | Aruba Central has none for that device, often one that is offline. | Nothing, unless it stays while the device is online. |
+| `<host>: its certificate is not trusted (...)` | The console or server made its own certificate. | Paste it into the credential. See [The console's certificate](controllers.md#the-consoles-certificate). |
 | `<host>: its certificate is for another name.` | The address in the credential is not in the certificate. | Enter a name from the certificate under **TLS name**. |
 | `<host> redirects (HTTP 302), and NerdPoll does not follow redirects ...` | The address is not the console's own. | Enter the console's own address, without a path. |
 | `<host> did not answer in JSON. Check the address.` | Something else answers there, such as a sign-in page. | The same. |
