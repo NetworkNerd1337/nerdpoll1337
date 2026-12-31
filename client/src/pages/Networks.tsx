@@ -598,7 +598,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
               </label>
             )}
           </fieldset>
-          {controller ? endpoints : null}
+          {controller && !controller.hosts ? endpoints : null}
           </>
         ) : (
           <>

@@ -5,6 +5,7 @@ import { ControllerError, type ControllerReader } from "./http.js";
 import {
   asList,
   asObject,
+  chooseNamed,
   eachOf,
   emptySnapshot,
   ipOf,
@@ -72,10 +73,7 @@ export function unifiApi(reader: ControllerReader): ControllerApi {
       });
     },
 
-    async choose(lines, scopes) {
-      const found = lines.map((line) => scopes.find((scope) => [scope.id, scope.name, ...scope.aliases].some((name) => name.toLowerCase() === line.toLowerCase())));
-      return { chosen: [...new Set(found.filter((scope) => scope !== undefined))], unknown: lines.filter((_line, i) => found[i] === undefined) };
-    },
+    choose: async (lines, scopes) => chooseNamed(lines, scopes),
 
     async read(scope, options) {
       const listed = await all(pathOf(UNIFI_CALLS.devices, { site: scope.id }));

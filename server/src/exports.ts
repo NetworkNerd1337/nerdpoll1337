@@ -8,6 +8,7 @@
  * only whether one is set, and the users export holds no password, MFA
  * secret, or recovery code.
  */
+import type { PublicVirtualMachine } from "./devices/virtualMachines.js";
 import type { AccessPointSnapshot } from "./discovery/accessPoints.js";
 import type { DeviceRedundancy } from "./devices/redundancy.js";
 import type { Response } from "express";
@@ -122,7 +123,7 @@ export function inventoryEndpointsTable(items: { device: ExportDevice; endpoint:
 }
 
 /** The tables of a device's page that export on their own. */
-export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components", "redundancy", "accessPoints"] as const;
+export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components", "redundancy", "accessPoints", "virtualMachines"] as const;
 export type DeviceTableName = (typeof DEVICE_TABLES)[number];
 
 export type DeviceTables = {
@@ -165,6 +166,7 @@ export type DeviceTables = {
   components: PublicComponent[];
   redundancy: DeviceRedundancy[];
   accessPoints: AccessPointSnapshot[];
+  virtualMachines: PublicVirtualMachine[];
 };
 
 /** One table of a device's page. */
@@ -263,6 +265,21 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
       return {
         header: ["name", "model", "serial", "mac", "ethernetMac", "ip", "osVersion", "location", "status"],
         rows: data.accessPoints.map((item) => [item.name, item.model, item.serial, item.mac, item.ethernetMac, item.ip, item.osVersion, item.location, item.status]),
+      };
+    case "virtualMachines":
+      return {
+        header: ["name", "kind", "status", "guestOs", "hostName", "macs", "ips", "networks", "vlans"],
+        rows: data.virtualMachines.map((item) => [
+          item.name,
+          item.kind,
+          item.status,
+          item.guestOs,
+          item.hostName,
+          item.interfaces.map((nic) => nic.mac).join(" "),
+          item.interfaces.flatMap((nic) => nic.ips).join(" "),
+          [...new Set(item.interfaces.map((nic) => nic.network).filter(Boolean))].join(" | "),
+          [...new Set(item.interfaces.map((nic) => nic.vlan).filter(Boolean))].join(" "),
+        ]),
       };
   }
 }

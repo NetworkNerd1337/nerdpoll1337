@@ -147,8 +147,8 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_networks` | user | Every network: ID, kind, site, device count, last and next scan, and whether crypto scans are allowed. | None |
 | `get_network` | user | One network's [whole configuration](api.md#network-fields). Credentials are IDs only. | **`id`** |
 | `search_devices` | user | A summary of each device that matches. | `query`, `networkId`, `site`, `status`, `vendor`, `platform`, `osVersion`, `role`, `hostKeyChanged`, `stale`, `newWithinHours`, `limit`, `page` |
-| `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, redundancy, spanning tree, links, hardware, and a wireless controller's access points (at most 500). | `id`, or `name`: its exact name, host name, or management address |
-| `find_address` | user | Which device, interface, or switch port holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
+| `get_device` | user | One device: interfaces, VLANs, neighbors, routing peers, redundancy, spanning tree, links, hardware, a wireless controller's access points, and a virtualization host's virtual machines (at most 500 of each). | `id`, or `name`: its exact name, host name, or management address |
+| `find_address` | user | Which device, interface, switch port, or virtual machine holds an IP or MAC address. | **`address`**: IPv4, IPv6, or a MAC in any common form |
 | `list_device_filters` | user | The values in use for `site`, `vendor`, `platform`, `osVersion`, and `role`. | `networkId`, `platform` |
 | `list_interfaces` | user | [Interfaces of every device](api.md#interfaces-and-endpoints-of-every-device), such as each port that is down, or in a VLAN. | `search`, `networkId`, `deviceId`, `site`, `status` (`up`, `down`), `vlan`, `limit`, `page` |
 | `list_endpoints` | user | Hosts learned on every switch's access ports, with port, VLAN, MAC, and IP addresses. | `search`, `networkId`, `deviceId`, `site`, `vlan`, `seenSince`, `limit`, `page` |
@@ -157,7 +157,7 @@ Without `groups`, a client gets every group. A group that does not exist is refu
 | `list_vlans` | user | [VLANs](features.md#vlans) of each network, with their names, switches, ports, hosts, and subnets. | `search`, `networkId`, `site`, `severalNames`, `limit`, `page` |
 | `list_duplicate_addresses` | user | [Addresses](features.md#duplicate-addresses) that more than one device has, in one network and VRF. | `search`, `networkId`, `site`, `limit`, `page` |
 | `list_changes` | user | What scans and checks found had changed, newest first, as [Changes](features.md#changes) lists it. | `since` (`24h`, `7d`, `30d`, or an ISO 8601 time), `networkId`, `site`, `deviceId`, `kinds`, `limit`, `page` |
-| `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `redundancyGroups`, `spanningTree`, `accessPoints`, `vlans`, `components`) |
+| `get_topology` | user | The [topology document](integrations.md#read-the-topology) of one network, or of several as one. | **`networkIds`**, `omitStale`, `omit` (any of `interfaces`, `routingPeers`, `redundancyGroups`, `spanningTree`, `accessPoints`, `virtualMachines`, `vlans`, `components`) |
 | `search_configs` | user | The devices whose newest configuration backup has a line with a text, or has none. Secrets are masked before the search. See [Search](configurations.md#search). | **`text`**, `without`, `networkId`, `site`, `vendor`, `platform`, `role`, `limit`, `page` |
 | `list_config_rules` | user | The [configuration rules](configurations.md#rules), with how many devices follow and break each. | None |
 | `list_config_rule_results` | user | The devices that break a rule, and why. With `status`: `follows`, `nothing`, or `unchecked`. | `ruleId`, `deviceId`, `networkId`, `site`, `status`, `accepted`, `limit`, `page` |
@@ -259,7 +259,7 @@ An administrator has to [allow changes](#4-allow-changes-if-you-want-them) first
 
 | Tool | Who | What it does | Arguments |
 | --- | --- | --- | --- |
-| `create_network` | admin | Adds a network of devices, a network a [controller](controllers.md) manages, or a cloud account. It is not scanned until `start_scan` or its schedule. | **`name`**, and the [network fields](api.md#network-fields) |
+| `create_network` | admin | Adds a network of devices, a network a [controller](controllers.md) manages, a [virtualization product](virtualization.md), or a cloud account. It is not scanned until `start_scan` or its schedule. | **`name`**, and the [network fields](api.md#network-fields) |
 | `update_network` | admin | Changes some fields. One left out keeps its value. A list is replaced whole. | **`id`**, and the fields to change |
 | `delete_network` | admin | Deletes a network with its scans and crypto inventory. Its devices stay. | **`id`** |
 | `import_networks` | admin | Creates and updates networks from [CSV text](api.md#import-networks). | **`csv`**, `apply` |

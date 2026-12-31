@@ -176,9 +176,10 @@ describe("MCP server (#139)", () => {
     const route = (await admin.get(`/api/devices/${core}`)).body;
     // An administrator also gets the credentials the device answers to (#264). This client is a viewer.
     expect(route.credentials).toHaveLength(1);
-    expect({ ...byId, components: undefined, accessPoints: undefined }).toEqual({ ...route, credentials: [], components: undefined });
+    expect({ ...byId, components: undefined, accessPoints: undefined, virtualMachines: undefined }).toEqual({ ...route, credentials: [], components: undefined });
     expect(byId.components).toEqual([]);
     expect(byId.accessPoints).toEqual([]);
+    expect(byId.virtualMachines).toEqual([]);
     expect(data(await client.call("get_device", { name: "ACCESS1.example.com" })).device.id).toBe(access);
     const none = await client.call("get_device", { name: "nowhere.example.com" });
     expect(none).toEqual({ content: [{ type: "text", text: 'No device is named "nowhere.example.com". search_devices finds one by part of its name.' }], isError: true });

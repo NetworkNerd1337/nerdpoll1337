@@ -9,8 +9,7 @@ import type { ArpEntry, DeviceSnapshot, FdbEntry } from "./collect.js";
  * are left out too. One entry per MAC and VLAN, sorted by port.
  */
 export function edgeEndpoints(snapshot: DeviceSnapshot): FdbEntry[] {
-  const uplinks = new Set<string>();
-  for (const neighbor of snapshot.neighbors) uplinks.add(canonicalInterface(neighbor.localInterface));
+  const uplinks = neighborPorts(snapshot);
   for (const item of snapshot.interfaces) {
     if (item.switchport?.mode === "trunk") uplinks.add(canonicalInterface(item.name));
     if (item.memberOf) {
@@ -29,6 +28,25 @@ export function edgeEndpoints(snapshot: DeviceSnapshot): FdbEntry[] {
     out.push(entry);
   }
   return out;
+}
+
+/** The ports with a CDP or LLDP neighbor. */
+const neighborPorts = (snapshot: DeviceSnapshot) => new Set(snapshot.neighbors.map((neighbor) => canonicalInterface(neighbor.localInterface)));
+
+/**
+ * Where a switch learned some MAC addresses (#308): those of hypervisor hosts and their virtual machines. A host is often
+ * on a trunk or a port-channel, so those count here. A port-channel whose member has a CDP or LLDP neighbor does not.
+ */
+export function sightingsOf(snapshot: DeviceSnapshot, wanted: ReadonlySet<string>): { interface: string; mac: string }[] {
+  if (wanted.size === 0) return [];
+  const uplinks = neighborPorts(snapshot);
+  for (const item of snapshot.interfaces) if (item.memberOf && uplinks.has(canonicalInterface(item.name))) uplinks.add(canonicalInterface(item.memberOf));
+  const own = new Set(snapshot.interfaces.map((item) => item.mac).filter(Boolean));
+  const found = new Map<string, { interface: string; mac: string }>();
+  for (const { interface: name, mac } of snapshot.fdb ?? []) {
+    if (name && wanted.has(mac) && !own.has(mac) && !uplinks.has(canonicalInterface(name))) found.set(`${name} ${mac}`, { interface: name, mac });
+  }
+  return [...found.values()];
 }
 
 /** Port names in natural order (Gi1/0/2 before Gi1/0/10), then VLAN, then MAC. */

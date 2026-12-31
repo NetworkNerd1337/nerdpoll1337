@@ -69,7 +69,7 @@ export function CredentialsPage() {
         docs="credentials"
         lead={
           isAdmin
-            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of network controllers, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
+            ? "SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of network controllers and hypervisors, AWS access keys, Azure service principals, and GCP service accounts. Secrets are encrypted at rest and never shown again after you save them."
             : "Credentials NerdPoll can use. Only administrators can see their details or change them."
         }
       >

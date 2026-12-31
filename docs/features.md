@@ -268,6 +268,7 @@ A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pil
 - the name, description, MAC address, or IPv4 or IPv6 address of any of its interfaces, such as a loopback or a circuit ID in a port description;
 - the serial number of a part in its [hardware](discovery.md#hardware), such as a module, power supply, or optic;
 - the name, serial number, MAC address, or IP address of an [access point](discovery.md#access-points) it manages;
+- the name, host name, MAC address, or IP address of a [virtual machine](virtualization.md#virtual-machines) on it;
 - an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address. It lists the switch the host is plugged into.
 
 A MAC address matches in any common form, and an IPv6 address in any way of writing it.
@@ -308,7 +309,7 @@ These filters have the same order, names, and choices on every page that has the
 Two tabs of **Devices** list the ports and the hosts of every device at once:
 
 - **Interfaces:** each port's device, name, description, state, speed, addresses, VRF, VLANs, and port-channel.
-- **Endpoints:** each [host learned on an access port](discovery.md#endpoints), with the device, port, VLAN, MAC and IP addresses, [name](#unknown-hosts), and when it was first and last seen.
+- **Endpoints:** each [host learned on an access port](discovery.md#endpoints), with the device, port, VLAN, MAC and IP addresses, [name](#unknown-hosts) or [virtual machine](virtualization.md#virtual-machines), and when it was first and last seen.
 
 To find something:
 
@@ -385,9 +386,9 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 
 | Field | What it shows |
 | --- | --- |
-| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `UniFi controller`, `Meraki dashboard`, `Juniper Mist`, `Aruba Central`, or `Catalyst Center` for one read through its [controller](controllers.md), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
+| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `UniFi controller`, `Meraki dashboard`, `Juniper Mist`, `Aruba Central`, or `Catalyst Center` for one read through its [controller](controllers.md), `vCenter` or `Proxmox VE` for a [virtualization host](virtualization.md), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
 | Version and credential | The SNMP version and credential that answered. For a device read over gNMI, **gNMI** and the gNMI credential instead. |
-| Controller | For a device read through a controller: its site there, or its Meraki network, and the MAC address the controller knows it by. |
+| Controller | For a device read through a controller: its site there, its Meraki network, its vCenter datacenter, or its Proxmox VE cluster, and the MAC address the controller knows it by. |
 | Times | Uptime, and when the device was first seen, last answered, and last polled. |
 | SSH host key | The pinned key. |
 | **TCP** | For a device with **no management access**: the ports that answered the [TCP probe](discovery.md#reachability), such as `22 open, 830 open`. |
@@ -410,12 +411,18 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 - A neighbor that NerdPoll also polled links to its page.
 - An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
 - An access point has the name, model, and serial number its wireless controller gives, and a link to the controller.
+- A [virtual machine](virtualization.md#virtual-machines) has its name, and a link to its host.
 
 **Access points**, on a wireless controller: each access point it manages, with its status, model, serial number, address, MAC address, version, and location.
 
 - The card says how many are down.
 - **Filter access points** matches any of those. **Export CSV** downloads every access point.
 - See [Access points](discovery.md#access-points).
+
+**Virtual machines**, on a [virtualization host](virtualization.md): each virtual machine and container on it, with its state, system, addresses, MAC addresses, network, and VLAN.
+
+- The card says how many are off.
+- **Filter virtual machines** matches any of those. **Export CSV** downloads every one.
 
 **Redundancy**, on a gateway that shares an address over HSRP or VRRP, or a firewall in a pair:
 
@@ -780,6 +787,8 @@ A network's **Kind** cannot change once saved:
 | **Juniper Mist organizations** | A **Juniper Mist credential**, optional **Organizations and sites** (empty reads every one the token can read), and whether to **Collect endpoints** | [Add a Mist network](controllers.md#add-a-mist-network) |
 | **Aruba Central account** | An **Aruba Central credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add an Aruba Central network](controllers.md#add-an-aruba-central-network) |
 | **Cisco Catalyst Center** | A **Catalyst Center credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add a Catalyst Center network](controllers.md#add-a-catalyst-center-network) |
+| **VMware vCenter** | A **vCenter credential**, and optional **Datacenters** (empty reads every one) | [Add a vCenter network](virtualization.md#add-a-vcenter-network) |
+| **Proxmox VE** | A **Proxmox VE credential**, and optional **Nodes** (empty reads every one) | [Add a Proxmox VE network](virtualization.md#add-a-proxmox-ve-network) |
 | **AWS account** | An **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances** | [Add an AWS network](cloud.md#3-add-an-aws-network) |
 | **Azure subscriptions** | An **Azure credential**, optional **Subscriptions** (empty reads every one the credential can read), and whether to **Include virtual machines** | [Add an Azure network](cloud.md#azure-3-add-an-azure-network) |
 | **GCP projects** | A **GCP credential**, the **Projects** to read, and whether to **Include VM instances** | [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network) |
@@ -904,6 +913,8 @@ Open a scan for its counters, its [log](#scan-logs), and what it changed.
 | Devices | **Addresses probed**, **Devices answered**, **New devices** |
 | UniFi, Aruba Central, and Catalyst Center | **Sites read**, **Devices found**, **New devices** |
 | Meraki and Juniper Mist | **Organizations read** instead of **Sites read** |
+| vCenter | **Datacenters read** instead of **Sites read** |
+| Proxmox VE | **Nodes read** instead of **Sites read** |
 | AWS | **Regions read**, **Resources found**, **New resources** |
 | Azure | **Subscriptions read** instead of **Regions read** |
 | GCP | **Projects read** instead of **Regions read** |
@@ -1026,7 +1037,7 @@ A line above the table counts what matches, such as `4 changes: 1 device found, 
 
 ## Credentials
 
-**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of [network controllers](controllers.md), AWS access keys, Azure service principals, and GCP service accounts.
+**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of [network controllers](controllers.md), logins and API tokens of [virtualization products](virtualization.md), AWS access keys, Azure service principals, and GCP service accounts.
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
@@ -1039,7 +1050,7 @@ A device's page and an SNMP finding name the credential, and the name opens its 
 
 Administrators can:
 
-- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add UniFi**, **Add Meraki**, **Add Juniper Mist**, **Add Aruba Central**, **Add Catalyst Center**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
+- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add UniFi**, **Add Meraki**, **Add Juniper Mist**, **Add Aruba Central**, **Add Catalyst Center**, **Add vCenter**, **Add Proxmox VE**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
 - **Test** a credential now (below).
 - **Edit** it, or **Delete** it once no network uses it. Both say how many devices last answered to it.
 - **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
@@ -1055,6 +1066,8 @@ What **Test** does depends on the kind:
 | Juniper Mist | Signs in to the Mist cloud and lists the organizations the token can read. |
 | Aruba Central | Signs in at HPE and lists the sites the client can read. |
 | Catalyst Center | Signs in and lists the sites the user can read. |
+| vCenter | Signs in and lists the datacenters the user can read. |
+| Proxmox VE | Lists the nodes the token can read. |
 | AWS | Signs in to AWS and shows the account and identity. |
 | Azure | Signs in to Azure and lists the subscriptions it can read. |
 | GCP | Signs in as the service account and counts the VPC networks in its key's project. |

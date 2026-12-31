@@ -158,7 +158,7 @@ describe("a network with a vPC pair and a blocked uplink", () => {
     const csv = await admin.get(`/api/devices/${ids.get(ACC!)}/export.csv?table=links`);
     expect(csv.text.split("\r\n")[0]).toBe("kind,localInterface,remoteName,remoteInterface,inferred,label,members,blocked");
     // The host with only an IPv6 address has it.
-    expect((await admin.get(`/api/devices/${ids.get(ACC!)}/endpoints`)).body.items).toMatchObject([{ mac: "02:00:5e:00:76:50", ips: ["2001:db8:76::50"] }]);
+    expect((await admin.get(`/api/devices/${ids.get(ACC!)}/endpoints`)).body.items).toMatchObject([{ mac: "02:00:5e:00:76:50", ips: ["2001:db8:76::50"] }, { mac: "02:00:5e:00:98:01", ips: [], virtualMachine: null }]);
 
     expect([...(await changes("spanning_tree_changed")), ...(await changes("redundancy_changed"))]).toEqual([]);
     Object.assign(agents, Object.fromEntries(Object.entries(depthDevices(COMMUNITY, { failover: false, gone: false, switched: true })).filter(([ip]) => ip in agents)));

@@ -365,6 +365,8 @@ export class CredentialStore {
       case "mist":
       case "aruba_central":
       case "catalyst_center":
+      case "vcenter":
+      case "proxmox":
         return { id, name: row.name, kind: row.kind, url: row.controller_url, username: row.username, secret: read("secret") ?? "", caCertificate: row.gnmi_ca, tlsServerName: row.gnmi_server_name };
     }
   }

@@ -4,6 +4,7 @@ import type { ControllerReader } from "./http.js";
 import {
   asList,
   asObject,
+  chooseNamed,
   eachOf,
   emptySnapshot,
   ipOf,
@@ -95,10 +96,7 @@ export function arubaCentralApi(reader: ControllerReader): ControllerApi {
       return [...sites.values()].sort((a, b) => Number(a.id === NO_SITE.id) - Number(b.id === NO_SITE.id) || a.name.localeCompare(b.name));
     },
 
-    async choose(lines, scopes) {
-      const found = lines.map((line) => scopes.find((scope) => scope.id === line || scope.name.toLowerCase() === line.toLowerCase()));
-      return { chosen: [...new Set(found.filter((scope) => scope !== undefined))], unknown: lines.filter((_line, i) => found[i] === undefined) };
-    },
+    choose: async (lines, scopes) => chooseNamed(lines, scopes),
 
     async read(scope, options) {
       const everything = await listed();

@@ -150,7 +150,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups, firewall pairs, and MLAG pairs (redundancy) with who is active, a switch's spanning tree with its root and blocked ports, hardware components, a wireless controller's access points (at most 500), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
+      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups, firewall pairs, and MLAG pairs (redundancy) with who is active, a switch's spanning tree with its root and blocked ports, hardware components, a wireless controller's access points and a hypervisor host's virtual machines (at most 500 of each), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
     input: z
       .object({
         id: Id.optional().describe("The device's id, from search_devices or find_address."),
@@ -162,7 +162,7 @@ const READ_TOOLS = [
       const id = args.id ?? deviceIdByName(ctx, args.name!);
       if (!ctx.devices.byId(id)) throw new ToolError(`There is no device ${id}.`);
       const body = deviceBody(ctx, id, caller.admin);
-      return { ...body, components: body.componentCount > 0 ? ctx.devices.components(id) : [], accessPoints: body.accessPointCount > 0 ? ctx.devices.accessPoints(id).slice(0, 500) : [] };
+      return { ...body, components: body.componentCount > 0 ? ctx.devices.components(id) : [], accessPoints: body.accessPointCount > 0 ? ctx.devices.accessPoints(id).slice(0, 500) : [], virtualMachines: body.virtualMachineCount > 0 ? ctx.devices.virtualMachines(id).slice(0, 500) : [] };
     },
   }),
   tool({
@@ -171,7 +171,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "Which device, interface, or switch port holds an IP address or a MAC address: a device's management address, an address or MAC on one of its interfaces, or an endpoint (a host) learned on an access port, with its VLAN and when it was last seen.",
+      "Which device, interface, or switch port holds an IP address or a MAC address: a device's management address, an address or MAC on one of its interfaces, an endpoint (a host) learned on an access port, with its VLAN and when it was last seen, or a virtual machine, with the hypervisor host it is on.",
     input: z.object({ address: z.string().trim().min(1).max(64).describe("An IPv4 or IPv6 address, or a MAC in any common form (aa:bb:cc:dd:ee:ff, aa-bb-..., aabb.ccdd.eeff).") }).strict(),
     run(ctx, args) {
       const ip = isIP(args.address) ? args.address.toLowerCase() : "";
@@ -209,6 +209,12 @@ const READ_TOOLS = [
         );
         for (const row of hosts) matches.push({ kind: "endpoint", device: device(row.device_id), interface: row.interface, vlan: row.vlan, mac: row.mac, ips: row.ips ? row.ips.split(",") : [], lastSeenAt: row.last_seen_at });
       }
+      const machines = ctx.db.all<{ device_id: number; name: string; vm: string; mac: string; ips: string; network: string; vlan: number }>(
+        `SELECT vm.device_id, vm.name AS vm, n.name, n.mac, n.ips, n.network, n.vlan FROM virtual_machine_nics n JOIN virtual_machines vm ON vm.id = n.virtual_machine_id
+         WHERE ${ip ? "instr(',' || lower(n.ips) || ',', ?) > 0" : "n.mac = ?"} ORDER BY n.id`,
+        [ip ? `,${ip},` : mac],
+      );
+      for (const row of machines) matches.push({ kind: "virtualMachine", device: device(row.device_id), virtualMachine: row.vm, interface: row.name, network: row.network, vlan: row.vlan, mac: row.mac, ips: row.ips ? row.ips.split(",") : [] });
       return { address: ip || mac, matches: matches.slice(0, MAX_ITEMS), total: matches.length };
     },
   }),
@@ -252,7 +258,7 @@ const READ_TOOLS = [
         networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),
         omitStale: z.boolean().default(false).describe("Leave out stale devices."),
         omit: z
-          .array(z.enum(["interfaces", "routingPeers", "vlans", "components", "redundancyGroups", "spanningTree", "accessPoints"]))
+          .array(z.enum(["interfaces", "routingPeers", "vlans", "components", "redundancyGroups", "spanningTree", "accessPoints", "virtualMachines"]))
           .max(7)
           .default([])
           .describe("Parts of the document to leave out."),

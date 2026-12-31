@@ -6,8 +6,8 @@ import { startingAuthorities } from "../https/trust.js";
 /**
  * How NerdPoll talks to a controller (#305). There are two seams. ControllerGet
  * is one GET, and everything is read through it. ControllerSignIn is one POST,
- * which signIn.ts alone uses, for the two products that give a token for a
- * name and a secret (#307): it only ever goes to the addresses listed there.
+ * which signIn.ts alone uses, for the products that give a token for a name
+ * and a secret (#307, #308): it only ever goes to the addresses listed there.
  * So nothing here can change a controller. Tests answer both from memory.
  */
 export type ControllerRequest = {
@@ -23,7 +23,7 @@ export type ControllerRequest = {
 export type ControllerResponse = { status: number; headers: Record<string, string>; body: string };
 
 export type ControllerGet = (request: ControllerRequest) => Promise<ControllerResponse>;
-/** The body holds no secret: the name and the secret are in the Authorization header. */
+/** The name and the secret are in the Authorization header, or for vCenter (#308) in the body. Neither is ever logged. */
 export type ControllerSignIn = (request: ControllerRequest & { body: string }) => Promise<ControllerResponse>;
 
 /** Why a controller could not be read. The message names the host and what it said, never the key. */
@@ -55,7 +55,8 @@ const send = (method: "GET" | "POST", request: ControllerRequest, body: string):
       {
         method,
         headers: { accept: "application/json", "user-agent": "NerdPoll1337", ...(method === "POST" ? { "content-length": String(Buffer.byteLength(body)) } : {}), ...request.headers },
-        ...(request.caCertificate ? { ca: [...startingAuthorities(), request.caCertificate] } : {}),
+        // The controller's own certificate can be given in place of its CA's.
+        ...(request.caCertificate ? { ca: [...startingAuthorities(), request.caCertificate], allowPartialTrustChain: true } : {}),
         // SNI takes a name, not an address. The certificate is checked against the name, or else the address.
         servername: isIP(name) ? "" : name,
         ...(request.tlsServerName ? { checkServerIdentity: (_host, certificate) => checkServerIdentity(request.tlsServerName, certificate) } : {}),
@@ -128,6 +129,8 @@ export type ReaderOptions = Pace & {
   who?: string;
   caCertificate?: string;
   tlsServerName?: string;
+  /** What an answer's status means, for a product that says more in the answer itself. */
+  statusOf?: (answer: ControllerResponse) => number;
   transport: ControllerGet;
 };
 
@@ -146,15 +149,18 @@ export function controllerReader(options: ReaderOptions): ControllerReader {
       const answer = await paced(base.host, options, () => options.transport({ url, headers: mine, caCertificate: options.caCertificate ?? "", tlsServerName: options.tlsServerName ?? "" }));
       return { answer, mine };
     };
+    const statusOf = options.statusOf ?? ((given: ControllerResponse) => given.status);
     let { answer, mine } = await ask();
     // A token lasts an hour or two, and a long scan outlives it: sign in again, once.
     // Of several calls refused at the same time, the first signs in and the others use its token.
     const held = signedIn;
-    if (answer.status === 401 && held) {
+    if (statusOf(answer) === 401 && held) {
       if ((await held) === mine && signedIn === held) signedIn = undefined;
       ({ answer, mine } = await ask());
     }
-    if (answer.status !== 200) throw new ControllerError(statusProblem(base.host, answer.status, who), answer.status);
+    const status = statusOf(answer);
+    if (status === 204) return { data: null, headers: answer.headers };
+    if (status !== 200) throw new ControllerError(statusProblem(base.host, status, who), status);
     return { data: jsonOf(base.host, answer), headers: answer.headers };
   };
 

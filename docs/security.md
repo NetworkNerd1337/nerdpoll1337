@@ -31,6 +31,7 @@ Every secret below, and every [configuration backup](#configuration-backups), is
 - **SNMP:** community strings, and SNMPv3 authentication and privacy passphrases.
 - **SSH and gNMI:** passwords, private keys, and their passphrases.
 - **Controllers:** API keys of UniFi and Meraki, API tokens of Juniper Mist, client secrets of Aruba Central, and passwords of Catalyst Center.
+- **Virtualization:** passwords of vCenter users and secrets of Proxmox VE tokens.
 - **Cloud:** AWS secret access keys and external IDs, Azure client secrets, and GCP service account private keys.
 - **Outputs:** NerdGram tokens, NetBox API tokens, and the addresses and signing secrets of webhooks and HTTP feeds.
 - **AI identification:** the API key of each provider.
@@ -352,6 +353,15 @@ NerdPoll reads [UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center]
 - **Where the secret goes:** only to the address in the credential, over HTTPS, and for Aruba Central to HPE's sign-in at `sso.common.cloud.hpe.com`, after its certificate is checked. NerdPoll follows no redirect and no link to another host. A changed address needs the secret again.
 - **What is dropped:** a UniFi console's answers hold the keys its devices use with it. NerdPoll takes only the fields it stores. None of those keys is stored, logged, or returned.
 - **Offline machines:** Meraki, Juniper Mist, and Aruba Central networks need the internet. UniFi and Catalyst Center networks need only the console or the server.
+
+## Virtualization hosts
+
+NerdPoll reads [VMware vCenter and Proxmox VE](virtualization.md) with a user or an API token.
+
+- **Access:** only `GET` calls, from the fixed lists for [vCenter](virtualization.md#the-calls-nerdpoll-makes-to-vcenter) and [Proxmox VE](virtualization.md#the-calls-nerdpoll-makes-to-proxmox-ve). vCenter gives a session for one `POST` that signs in, and that is the only `POST`.
+- **Rights:** give the vCenter user the role Read-only, and the Proxmox VE user and token the role PVEAuditor.
+- **Where the secret goes:** only to the address in the credential, over HTTPS, after its certificate is checked. A changed address needs the secret again.
+- **What is dropped:** a virtual machine's settings can hold passwords and keys. NerdPoll takes only the fields it stores.
 
 ## Cloud accounts
 

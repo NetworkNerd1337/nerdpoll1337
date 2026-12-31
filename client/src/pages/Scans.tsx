@@ -315,7 +315,7 @@ export function ScanDetailPage() {
           <strong>
             {run.hostsDone.toLocaleString()}/{run.hostsTotal.toLocaleString()}
           </strong>
-          <span>{controller ? `${controller.scope === "site" ? "Sites" : "Organizations"} read` : run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
+          <span>{controller ? `${controller.scope[0]!.toUpperCase()}${controller.scope.slice(1)}s read` : run.networkKind === "azure" ? "Subscriptions read" : run.networkKind === "gcp" ? "Projects read" : cloud ? "Regions read" : "Addresses probed"}</span>
           {left ? <span className="time-left">{left}</span> : null}
         </div>
         <div className="stat accent">

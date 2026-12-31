@@ -284,6 +284,19 @@ These are the scans of [network controllers](controllers.md): UniFi, Meraki, Jun
 | `... the console does not give this key its port details ...` | The console refused the calls its own pages use. | NerdPoll stores the devices and port states without labels, neighbors, and hosts. See [the calls NerdPoll makes](controllers.md#the-calls-nerdpoll-makes-to-unifi). |
 | `<host> still says to slow down (HTTP 429).` | Other programs use up the dashboard's limit for the organization. | Scan at another time, or less often. |
 
+### Virtualization scans
+
+These are the scans of [VMware vCenter and Proxmox VE](virtualization.md). The messages above about the certificate, the address, and the sign-in mean the same here.
+
+| Message or symptom | Cause | Fix |
+| --- | --- | --- |
+| `... It needs vCenter 8.0 Update 1 or later.` | The vCenter is older, and has no such API. | Update vCenter, or poll the ESXi hosts over SNMP. |
+| `<datacenter>: the user cannot read the host <id>.` | The user has no rights on that host. | Give it the role **Read-only** higher up, with **Propagate to children**. |
+| `<node>: the token may not ask the guest agent, ...` | The role PVEAuditor does not allow it in Proxmox VE 8. | See [Addresses of virtual machines](virtualization.md#addresses-of-virtual-machines). |
+| The Proxmox VE scan finds nodes and no virtual machines | The token has no rights of its own. | Give the role PVEAuditor on `/` to the token, not only to its user. |
+| A virtual machine has no IP address | VMware Tools or the guest agent is not running in it. | Install it. See [Addresses of virtual machines](virtualization.md#addresses-of-virtual-machines). |
+| A host has no link to its switch | The switch's network does not collect endpoints, was not scanned since, or several switches learned the address. | See [Links to switch ports](virtualization.md#links-to-switch-ports). |
+
 ### AWS scans
 
 **Test** on the credential checks sign-in alone. A region that cannot be read keeps the resources found there before. The scan fails only when no region can be read.

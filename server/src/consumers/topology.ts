@@ -2,6 +2,7 @@ import type { Identified, IdentifiedHosts } from "../ai/names.js";
 import { addressesOf, deriveLinks } from "../devices/links.js";
 import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
 import { publicAccessPoint } from "../devices/accessPoints.js";
+import type { PublicVirtualMachine } from "../devices/virtualMachines.js";
 import { redundancyGroups, redundancyTexts, type RedundancyGroup } from "../devices/redundancy.js";
 import { spanningTrees, type DeviceSpanningTree } from "../devices/spanningTree.js";
 import { modelOf, publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
@@ -107,6 +108,8 @@ export type TopologyPeer = {
 /** One piece of a device's hardware, from ENTITY-MIB (#132). */
 export type TopologyComponent = PublicComponent & { deviceId: number };
 
+export type TopologyVirtualMachine = Omit<PublicVirtualMachine, "deviceId"> & { deviceId: number; knownDeviceId: number | null };
+
 export type TopologyEndpoint = { deviceId: number; interface: string; vlan: number; mac: string; ips: string[]; firstSeenAt: string; lastSeenAt: string };
 
 export type Topology = {
@@ -128,6 +131,8 @@ export type Topology = {
   spanningTree: (DeviceSpanningTree & { deviceId: number })[];
   /** The access points each wireless controller manages (#295); deviceId is the controller. Added in schema version 1. */
   accessPoints: (AccessPointSnapshot & { deviceId: number })[];
+  /** The virtual machines and containers of each hypervisor host (#308); deviceId is the host, and knownDeviceId the machine as a device of its own. Added in schema version 1. */
+  virtualMachines: TopologyVirtualMachine[];
   /** Only with endpoints=true. */
   endpoints?: TopologyEndpoint[];
   /** How many stale devices omitStale left out. */
@@ -262,6 +267,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
     redundancyGroups: redundancyGroups(data),
     spanningTree: [...spanningTrees(data.devices, data.spanningTree)].map(([deviceId, tree]) => ({ deviceId, ...tree })),
     accessPoints: (data.accessPoints ?? []).map((row) => ({ deviceId: row.device_id, ...publicAccessPoint(row) })),
+    virtualMachines: (data.virtualMachines ?? []).map(({ device_id: host, deviceId, ...item }) => ({ deviceId: host, ...item, knownDeviceId: deviceId })),
     leftOutStale: left,
   };
   if (options.endpoints) topology.endpoints = devices.endpointsOf(data.devices.map((row) => row.id));

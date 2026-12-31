@@ -988,6 +988,7 @@ export function deviceRoutes(ctx: AppContext): Router {
         endpoints: table === "endpoints" ? ctx.devices.endpoints(id) : [],
         components: table === "components" ? ctx.devices.components(id) : [],
         accessPoints: table === "accessPoints" ? ctx.devices.accessPoints(id) : [],
+        virtualMachines: table === "virtualMachines" ? ctx.devices.virtualMachines(id) : [],
       });
       ctx.audit.record(req, "device.table_export", detail.device.name, `${table}: ${rows.rows.length} rows`);
       sendCsv(res, `nerdpoll-${fileStem(detail.device.name, `device-${id}`)}-${TABLE_FILE[table]}.csv`, rows);
@@ -1023,6 +1024,14 @@ export function deviceRoutes(ctx: AppContext): Router {
     "/:id/access-points",
     route((req, res) => {
       res.json({ items: ctx.devices.accessPoints(parseWith(IdParam, req.params.id)) });
+    }),
+  );
+
+  /** The virtual machines and containers on a hypervisor's host (#308), by name. */
+  router.get(
+    "/:id/virtual-machines",
+    route((req, res) => {
+      res.json({ items: ctx.devices.virtualMachines(parseWith(IdParam, req.params.id)) });
     }),
   );
 
@@ -1076,7 +1085,8 @@ export function deviceRoutes(ctx: AppContext): Router {
       const items = ctx.devices.endpoints(id);
       const hosts = acceptedHosts(ctx.aiStore);
       const networkId = ctx.devices.byId(id)?.network_id ?? null;
-      res.json({ items: items.map((item) => ({ ...item, identified: item.ips.map((ip) => hosts?.at(networkId, ip)).find(Boolean) ?? null })) });
+      const machines = ctx.devices.virtualMachinesByMac(items.map((item) => item.mac));
+      res.json({ items: items.map((item) => ({ ...item, virtualMachine: machines.get(item.mac) ?? null, identified: item.ips.map((ip) => hosts?.at(networkId, ip)).find(Boolean) ?? null })) });
     }),
   );
 
@@ -1178,6 +1188,7 @@ export function endpointRoutes(ctx: AppContext): Router {
       const query = parseWith(EndpointQuery, req.query);
       const { items, total } = ctx.devices.endpointPage(query);
       const hosts = acceptedHosts(ctx.aiStore);
+      const machines = ctx.devices.virtualMachinesByMac(items.map((row) => row.mac));
       res.json({
         items: items.map((row) => ({
           device: partDevice(row),
@@ -1186,6 +1197,7 @@ export function endpointRoutes(ctx: AppContext): Router {
           mac: row.mac,
           ips: row.ips,
           identified: row.ips.map((ip) => hosts?.at(row.network_id, ip)).find(Boolean) ?? null,
+          virtualMachine: machines.get(row.mac) ?? null,
           firstSeenAt: row.firstSeenAt,
           lastSeenAt: row.lastSeenAt,
         })),
@@ -1239,6 +1251,7 @@ const TABLE_FILE: Record<(typeof DEVICE_TABLES)[number], string> = {
   components: "hardware",
   redundancy: "redundancy",
   accessPoints: "access-points",
+  virtualMachines: "virtual-machines",
 };
 
 /** GET /api/devices/:id's answer, which the MCP server's get_device (#139) gives too. */
@@ -1254,6 +1267,9 @@ export function deviceBody(ctx: AppContext, id: number, admin: boolean) {
     // How many access points it manages (#295), and how many are down: the page has a card when any.
     accessPointCount: ctx.devices.accessPointCounts(id).total,
     accessPointsDown: ctx.devices.accessPointCounts(id).down,
+    // How many virtual machines and containers it runs (#308), and how many are off: the page has a card when any.
+    virtualMachineCount: ctx.devices.virtualMachineCounts(id).total,
+    virtualMachinesDown: ctx.devices.virtualMachineCounts(id).down,
     // Configuration backups (#134): the page has a Configuration card when the network backs them up or any are kept.
     configCount: ctx.configs.count(id),
     configBackups: detail.device.networkId !== null && ctx.networks.byId(detail.device.networkId)?.config_backups === 1,
@@ -1280,6 +1296,8 @@ function neighborsOf(detail: ReturnType<AppContext["devices"]["detail"]>) {
     knownDeviceId: item.known_device_id,
     // The access point it is, by its wireless controller (#295).
     accessPoint: item.access_point,
+    // The virtual machine it is, and its host (#308).
+    virtualMachine: item.virtual_machine,
   }));
 }
 

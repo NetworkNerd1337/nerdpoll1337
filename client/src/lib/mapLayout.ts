@@ -452,6 +452,7 @@ export const KIND_TEXT: Record<string, string> = {
   bgp: "BGP",
   eigrp: "EIGRP",
   isis: "IS-IS",
+  mac: "seen by MAC address",
   subnet: "shared subnet",
   port: "learned on the switch port",
 };

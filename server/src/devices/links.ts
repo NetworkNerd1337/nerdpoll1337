@@ -1,4 +1,4 @@
-import { isController } from "../controllers/products.js";
+import { isController, isHypervisor } from "../controllers/products.js";
 import { roleFromCapabilities } from "../mibs/vendors.js";
 import { PROTOCOL_NAME } from "../discovery/collect.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
@@ -6,6 +6,7 @@ import { accessPointFinder } from "./accessPoints.js";
 import type { HybridJoin } from "./hybrid.js";
 import { isCloudProvider } from "./providers.js";
 import { blockedPorts } from "./spanningTree.js";
+import type { HostLink } from "./virtualMachines.js";
 import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
 /** A device of its own, read from itself (SNMP, SSH, or gNMI) or through its controller, not a cloud provider's resource. */
@@ -25,6 +26,9 @@ export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => !isC
  *   isis       switch NerdPoll does not see may sit between the two ends.
  *              A cloud router's BGP peer links only to a device NerdPoll
  *              knows: its tunnel or attachment already links to the far end.
+ *   mac        a hypervisor host whose MAC address, or that of one of its
+ *              virtual machines, only one switch port learned (#308). Drawn
+ *              dashed: an unmanaged switch may sit in between.
  *   subnet     the only two polled devices with an address in a point-to-point
  *              subnet (IPv4 /29 to /31, IPv6 /112 to /127). Drawn dashed.
  *
@@ -48,7 +52,7 @@ export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => !isC
  * interfaces, the tunnel's link stands for both.
  */
 
-export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "subnet";
+export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "mac" | "subnet";
 
 /** A far end outside the network. deviceId is set when it is a device NerdPoll holds in another network. */
 export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string; deviceId?: number };
@@ -108,10 +112,13 @@ export function shortName(name: string): string {
 
 /**
  * What a device that is no cloud resource is called: its name without the domain, or its address. A controller's device
- * keeps its whole name: a person typed it there, and its dots are no domain ("AP 2.5G Lobby").
+ * keeps its whole name: a person typed it there, and its dots are no domain ("AP 2.5G Lobby"). A hypervisor's host has a
+ * host name there, as any server does.
  */
 export const deviceLabel = (device: Pick<DeviceRow, "sys_name" | "management_ip" | "polled_via">): string =>
-  (isController(device.polled_via) ? device.sys_name : shortName(device.sys_name)) || device.management_ip;
+  (namedByHand(device) ? device.sys_name : shortName(device.sys_name)) || device.management_ip;
+
+const namedByHand = (device: Pick<DeviceRow, "polled_via">): boolean => isController(device.polled_via) && !isHypervisor(device.polled_via);
 
 type Address = { address: string; prefix: number };
 
@@ -130,6 +137,9 @@ export function addressesOf(item: InterfaceRow): Address[] {
   };
   return [...parse(item.ipv4), ...parse(item.ipv6)];
 }
+
+/** Hypervisor hosts on switch ports (#308), with the rows of the ends in other networks. */
+export type HostLinkData = { links: HostLink[]; devices: DeviceRow[] };
 
 /** The hybrid joins that touch one network, with the device rows of their far ends. */
 export type HybridLinkData = { joins: HybridJoin[]; devices: DeviceRow[] };
@@ -171,7 +181,7 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     if (row.management_ip && !byIp.has(row.management_ip)) byIp.set(row.management_ip, row.id);
     if (row.cloud_resource_id) byResource.set(row.cloud_resource_id, row.id);
     if (row.controller_id) byController.set(row.controller_id, row.id);
-    for (const key of [row.sys_name, row.hostname, isController(row.polled_via) ? "" : shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
+    for (const key of [row.sys_name, row.hostname, namedByHand(row) ? "" : shortName(row.sys_name)]) if (key) byName.set(key.toLowerCase(), row.id);
   }
   const interfacesByDevice = new Map<number, InterfaceRow[]>();
   for (const item of data.interfaces) {
@@ -371,6 +381,9 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     if (external) link.b.interface = [...new Set(link.members!.map((pair) => pair.b))].join(", ");
   }
 
+  /** The pairs a link stated outright joins: a host may have several cards, so its own links do not stop each other. */
+  const stated = new Set(pairs);
+
   // 2. Routing adjacencies that are up.
   /** Each device's own router IDs: those its sessions report, and the IPv4 addresses it holds (a loopback is the usual router ID). */
   const ownIds = new Map<number, Set<string>>();
@@ -460,7 +473,26 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     add({ kind: peer.protocol, a: { deviceId: peer.device_id, interface: localInterface }, b: { deviceId: null, interface: peer.remote_address, external }, label, inferred: true }, `x:${key}`);
   }
 
-  // 3. Point-to-point subnets: two interfaces compatible with each other and with no other in the subnet.
+  // 3. Hypervisor hosts on the switch port that learned them (#308), in this network or another.
+  const hostRows = new Map((data.hosts?.devices ?? []).map((row) => [row.id, row]));
+  for (const seen of data.hosts?.links ?? []) {
+    const [near, away] = deviceIds.has(seen.switchId)
+      ? [{ deviceId: seen.switchId, interface: seen.switchInterface }, { deviceId: seen.hostId, interface: seen.hostInterface }]
+      : [{ deviceId: seen.hostId, interface: seen.hostInterface }, { deviceId: seen.switchId, interface: seen.switchInterface }];
+    const link = { kind: "mac" as const, a: near, label: "seen by MAC address", inferred: true };
+    if (deviceIds.has(away.deviceId)) {
+      if (!stated.has(pairKey(near.deviceId, away.deviceId))) add({ ...link, b: away }, away.deviceId);
+      continue;
+    }
+    const row = hostRows.get(away.deviceId);
+    if (!row || stated.has(pairKey(near.deviceId, `x:device:${row.id}`))) continue;
+    // A host that CDP or LLDP named already is drawn by that name.
+    const label = deviceLabel(row) || `device ${row.id}`;
+    if (stated.has(pairKey(near.deviceId, `x:${label.toLowerCase()}`)) || stated.has(pairKey(near.deviceId, `x:${row.sys_name.toLowerCase()}`))) continue;
+    add({ ...link, b: { deviceId: null, interface: away.interface, external: { key: `device:${row.id}`, label, platform: row.platform.slice(0, 120), role: row.role, ip: row.management_ip, deviceId: row.id } } }, `x:device:${row.id}`);
+  }
+
+  // 4. Point-to-point subnets: two interfaces compatible with each other and with no other in the subnet.
   type Member = { deviceId: number; interface: string; vrf: string; address: string };
   const subnets = new Map<string, Member[]>();
   for (const item of data.interfaces) {

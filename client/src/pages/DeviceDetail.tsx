@@ -7,6 +7,7 @@ import { NerdGramFactsCard } from "../components/NerdGramFacts";
 import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { AccessPointsCard } from "../components/AccessPointsCard";
+import { VirtualMachineOn, VirtualMachinesCard } from "../components/VirtualMachinesCard";
 import { RedundancyCard } from "../components/RedundancyCard";
 import { SpanningTreeCard } from "../components/SpanningTreeCard";
 import { ChangeTable } from "../components/ChangeTable";
@@ -39,6 +40,8 @@ type Detail = {
   componentCount: number;
   accessPointCount: number;
   accessPointsDown: number;
+  virtualMachineCount: number;
+  virtualMachinesDown: number;
   /** Configuration backups (#134): how many the device keeps, and whether its network takes them. */
   configCount: number;
   configBackups: boolean;
@@ -46,9 +49,9 @@ type Detail = {
   credentials: { id: number; name: string; kind: string }[];
 };
 
-const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", subnet: "Shared subnet" };
+const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", mac: "MAC address", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: CONTROLLERS.unifi.readBy, meraki: CONTROLLERS.meraki.readBy, mist: CONTROLLERS.mist.readBy, aruba_central: CONTROLLERS.aruba_central.readBy, catalyst_center: CONTROLLERS.catalyst_center.readBy };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: CONTROLLERS.unifi.readBy, meraki: CONTROLLERS.meraki.readBy, mist: CONTROLLERS.mist.readBy, aruba_central: CONTROLLERS.aruba_central.readBy, catalyst_center: CONTROLLERS.catalyst_center.readBy, vcenter: CONTROLLERS.vcenter.readBy, proxmox: CONTROLLERS.proxmox.readBy };
 
 /** An interface the Active only switch keeps: up, or with an address. */
 const isActive = (item: DeviceInterface) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0;
@@ -328,6 +331,7 @@ export function DeviceDetailPage() {
       {data.redundancy.length > 0 ? <RedundancyCard deviceId={device.id} items={data.redundancy} /> : null}
       {data.spanningTree ? <SpanningTreeCard deviceId={device.id} tree={data.spanningTree} /> : null}
       {data.accessPointCount > 0 ? <AccessPointsCard deviceId={device.id} count={data.accessPointCount} down={data.accessPointsDown} /> : null}
+      {data.virtualMachineCount > 0 ? <VirtualMachinesCard deviceId={device.id} count={data.virtualMachineCount} down={data.virtualMachinesDown} /> : null}
       {data.configCount > 0 || data.configBackups ? <ConfigCard deviceId={device.id} deviceName={device.name} /> : null}
 
       <section className="card">
@@ -365,6 +369,7 @@ export function DeviceDetailPage() {
                           Access point of <Link to={`/devices/${item.accessPoint.controllerId}`}>{item.accessPoint.controllerName}</Link>
                         </div>
                       ) : null}
+                      {item.virtualMachine ? <VirtualMachineOn machine={item.virtualMachine} /> : null}
                       {item.identified ? <IdentifiedAs identified={item.identified} address={item.remoteIp} /> : null}
                     </td>
                     <td>{item.remoteInterface || <Dash />}</td>
@@ -664,6 +669,7 @@ function EndpointsCard({ deviceId, count, byController }: { deviceId: number; co
           String(item.vlan) === needle ||
           item.ips.some((ip) => ip.includes(needle)) ||
           item.identified?.name.toLowerCase().includes(needle) ||
+          item.virtualMachine?.name.toLowerCase().includes(needle) ||
           // A MAC search has a separator or four hex digits: "10" alone is a VLAN or a port, not part of every MAC with a 10 in it.
           (/^[0-9a-f:.-]+$/.test(needle) && (digits.length >= 4 || (digits.length >= 2 && /[:.-]/.test(needle))) && macDigits(item.mac).includes(digits)),
       )
@@ -710,6 +716,7 @@ function EndpointsCard({ deviceId, count, byController }: { deviceId: number; co
                 <td className="mono small">{item.mac}</td>
                 <td className="small">
                   {item.ips.length > 0 ? <span className="mono">{item.ips.join(", ")}</span> : <Dash />}
+                  {item.virtualMachine ? <VirtualMachineOn machine={item.virtualMachine} /> : null}
                   {item.identified ? <IdentifiedAs identified={item.identified} address={item.ips[0]!} /> : null}
                 </td>
                 <td className="small" title={`First seen ${dateTime(item.firstSeenAt)}`}>

@@ -73,7 +73,7 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
 - the devices, with each one's hardware (`components`);
 - every interface, and the VLANs;
 - the links between devices, and the routing peers;
-- [gateway groups, firewall pairs, and MLAG pairs](discovery.md#redundancy), with who is active, the [spanning tree](discovery.md#spanning-tree) with the links it blocks, and the [access points](discovery.md#access-points) of wireless controllers.
+- [gateway groups, firewall pairs, and MLAG pairs](discovery.md#redundancy), with who is active, the [spanning tree](discovery.md#spanning-tree) with the links it blocks, the [access points](discovery.md#access-points) of wireless controllers, and the [virtual machines](virtualization.md#virtual-machines) of virtualization hosts.
 
 It is the same data the device pages and NerdGram's diagrams come from, with the same rules for links:
 
@@ -515,7 +515,7 @@ NerdPoll encrypts the token and never shows it again. **Edit** keeps it unless y
 
 ### What NerdPoll writes
 
-Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI, or through a [controller](controllers.md), in the connection's networks, as one inventory. A cable between two networks is found too. Cloud resources are not synced.
+Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI, or through a [controller](controllers.md) or a [virtualization product](virtualization.md), in the connection's networks, as one inventory. A cable between two networks is found too. Cloud resources are not synced.
 
 NerdPoll marks what is its own:
 
@@ -669,7 +669,7 @@ NerdPoll can be Ansible's inventory. Every device NerdPoll found becomes a host,
 
 There is one host per device that NerdPoll reads over SNMP, SSH, or gNMI and has a management address for.
 
-- **Left out:** cloud resources and devices read through a [controller](controllers.md), because Ansible would have no way in.
+- **Left out:** cloud resources and devices read through a [controller](controllers.md) or a [virtualization product](virtualization.md), because Ansible would have no way in.
 - **Host name:** the device's name, or its address when it has none.
 - **Shared names:** when two devices share a name, in any case, each host gets its device ID after the name (`core1.example.com_12`). No host stands for two devices.
 

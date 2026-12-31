@@ -379,5 +379,6 @@ When a site or an organization cannot be read, NerdPoll reads the others, keeps 
 ## See also
 
 - [Discovering networks](discovery.md)
+- [Reading virtualization hosts](virtualization.md)
 - [Reading cloud accounts](cloud.md)
 - [Troubleshooting](troubleshooting.md)

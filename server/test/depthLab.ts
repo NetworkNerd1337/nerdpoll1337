@@ -4,6 +4,7 @@
 // vPC pair with an access switch that spanning tree blocks to one of them.
 // Documentation addresses and made-up serial numbers only.
 import { setAccessPoints, setAddressTable, setBgpPeer3, setCiscoVrfs, setEigrp, setFortiHa, setHsrp, setIsis, setSpanningTree, setVpc } from "./depthMibs.js";
+import { esxMac, pveMac } from "./fakeHypervisors.js";
 import { syntheticDevice, type FakeAgent } from "./helpers.js";
 
 export type DepthState = {
@@ -118,9 +119,20 @@ export function depthDevices(community: string, state: DepthState = { failover: 
       { ifIndex: 1, name: "GigabitEthernet1/0/1" },
       { ifIndex: 2, name: "GigabitEthernet1/0/2" },
       { ifIndex: 5, name: "GigabitEthernet1/0/5" },
+      { ifIndex: 10, name: "GigabitEthernet1/0/10" },
+      { ifIndex: 12, name: "GigabitEthernet1/0/12" },
     ],
-    vlans: { mib: "cisco", list: [{ id: 210, name: "STAFF" }], ports: [{ ifIndex: 5, access: 210 }] },
-    fdb: { mib: "cisco", entries: [{ ifIndex: 5, mac: "02:00:5e:00:76:50", vlan: 210 }] },
+    vlans: { mib: "cisco", list: [{ id: 210, name: "STAFF" }], ports: [{ ifIndex: 5, access: 210 }, { ifIndex: 10, trunk: [210] }, { ifIndex: 12, access: 210 }] },
+    // Hypervisors of fakeHypervisors.ts (#308): an ESXi host on a trunk, and a Proxmox VE node on an access port.
+    fdb: {
+      mib: "cisco",
+      entries: [
+        { ifIndex: 5, mac: "02:00:5e:00:76:50", vlan: 210 },
+        { ifIndex: 10, mac: esxMac(1), vlan: 210 },
+        { ifIndex: 10, mac: esxMac(0x21), vlan: 210 },
+        { ifIndex: 12, mac: pveMac(1), vlan: 210 },
+      ],
+    },
     cdp: [1, 2].map((n) => ({ ifIndex: n, remoteName: `dp-nx${n}.example.com`, remotePort: "Ethernet1/1", remoteIp: `203.0.113.${75 + n}`, platform: "N9K-C93180YC-FX" })),
   });
   setSpanningTree(access, { bridge: bridge(3), root: bridge(lead), priority: 4097, cost: 4, rootPort: lead, ports: [{ ifIndex: 1, state: lead === 1 ? 5 : 2 }, { ifIndex: 2, state: lead === 1 ? 2 : 5 }, { ifIndex: 5 }] });

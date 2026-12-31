@@ -1,5 +1,6 @@
 import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
+import type { VirtualMachineSnapshot } from "../devices/virtualMachines.js";
 import { collectAccessPoints, type AccessPointSnapshot } from "./accessPoints.js";
 import { collectRedundancy, type RedundancyRead } from "./redundancy.js";
 import { collectSpanningTree, type SpanningTreeSnapshot } from "./spanningTree.js";
@@ -270,6 +271,8 @@ export type DeviceSnapshot = {
   redundancy?: RedundancyRead;
   /** The access points of a wireless controller (#295). Absent for any other device, and for one that did not answer for them. */
   accessPoints?: AccessPointSnapshot[];
+  /** The virtual machines of a hypervisor host (#308). Absent for any other device. */
+  virtualMachines?: VirtualMachineSnapshot[];
   /** The switch's place in its spanning tree (#300), or null for none. Absent when it was not read: what is stored stays. */
   spanningTree?: SpanningTreeSnapshot | null;
   /** The device's ARP table and IPv6 neighbors, read only when the scan crawls neighbors or collects endpoints. Not stored itself. */

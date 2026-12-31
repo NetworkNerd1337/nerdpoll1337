@@ -10,7 +10,7 @@ import type { CloudResource } from "../cloud/model.js";
 import { ControllerError, type ControllerGet, type ControllerSignIn } from "../controllers/http.js";
 import type { ControllerScope } from "../controllers/model.js";
 import { openController, type ControllerCredential } from "../controllers/open.js";
-import { CONTROLLERS, isController, type ControllerKind } from "../controllers/products.js";
+import { CONTROLLERS, isController, isHypervisor, type ControllerKind } from "../controllers/products.js";
 import type { ChangeStore } from "../changes/store.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type Ageing, type ChangeEvent, type NetworkState } from "../devices/changes.js";
@@ -30,7 +30,7 @@ import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
 import { PROTOCOL_NAME, type DeviceSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { HostPoller, type CredentialTestResult, type DeviceCredential, type FoundDevice, type PollJob, type PollerDeps, type Stop } from "./poller.js";
-import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
+import { ArpAddresses, edgeEndpoints, sightingsOf } from "./endpoints.js";
 import type { SnmpCredential } from "./snmp.js";
 import type { GnmiCredential } from "./gnmi.js";
 import { MAX_OUTPUT, type SshCredential } from "./ssh.js";
@@ -400,6 +400,8 @@ export class DiscoveryService {
     const crawl = network.crawl_neighbors === 1;
     // Endpoints (#34): read the forwarding table, and the ARP table for the hosts' addresses.
     const collectEndpoints = network.collect_endpoints === 1;
+    // Hypervisor hosts are looked for on every port, not only the access ports (#308).
+    const hostMacs = collectEndpoints ? this.deps.devices.hostMacs() : new Set<string>();
     const reads = { arp: crawl || collectEndpoints, fdb: collectEndpoints };
     // Configuration backups (#134): over SSH, so only with an SSH credential.
     const configBackups = network.config_backups === 1 && sshCredentials.length > 0;
@@ -719,6 +721,7 @@ export class DiscoveryService {
         if (collectEndpoints) {
           arpAddresses.add(snapshot.arp);
           if (snapshot.fdb) {
+            this.deps.devices.storeSightings(result.id, sightingsOf(snapshot, hostMacs));
             const edge = edgeEndpoints(snapshot);
             const kept = this.deps.devices.storeEndpoints(result.id, edge, settings.endpointsPerDevice);
             endpointDevices.add(result.id);
@@ -1164,7 +1167,7 @@ export class DiscoveryService {
           roles.set(called, (roles.get(called) ?? 0) + 1);
         }
         const parts = [...roles].map(([called, n]) => count(n, called, called === "switch" ? "switches" : undefined));
-        log(`${target.name}: ${count(devices.length, "device")}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}${stored.offline > 0 ? `, ${stored.offline} offline` : ""}.`);
+        log(`${target.name}: ${count(devices.length, "device")}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}${isHypervisor(kind) ? `, ${count(devices.reduce((n, device) => n + (device.snapshot.virtualMachines?.length ?? 0), 0), "virtual machine")}` : ""}${stored.offline > 0 ? `, ${stored.offline} offline` : ""}.`);
       } catch (error) {
         if (scan.cancelled) break;
         if (!(error instanceof ControllerError)) throw error;
@@ -1178,13 +1181,15 @@ export class DiscoveryService {
     if (scan.cancelled || this.#stopped) return;
     if (read === 0) throw new Error(`No ${noun} could be read. See the log for each one's error.`);
     for (const [where, names] of elsewhere) {
-      log(`${where} already has ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. NerdPoll leaves ${names.length === 1 ? "it" : "them"} there, and links to ${names.length === 1 ? "it" : "them"}.`);
+      log(`${where} already has ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. NerdPoll leaves ${names.length === 1 ? "it" : "them"} there, and ${isHypervisor(kind) ? "adds the virtual machines" : `links to ${names.length === 1 ? "it" : "them"}`}.`);
     }
     if (endpoints) {
       log(`Endpoints: ${count(totals.endpoints, "endpoint")} on the ports of ${name} devices.`);
       const pruned = this.deps.devices.pruneEndpoints(settings.endpointRetentionDays);
       if (pruned > 0) log(`${count(pruned, "endpoint")} not seen for ${count(settings.endpointRetentionDays, "day")} ${pruned === 1 ? "was" : "were"} deleted.`);
     }
+    const links = isHypervisor(kind) ? this.deps.devices.hostLinkCount(network.id) : 0;
+    if (links > 0) log(`${count(links, "link")} from these hosts to switch ports, by MAC address.`);
     // Everything was read: a device of a site that no longer exists, or that the controller no longer lists, is gone too.
     const removed = this.deps.devices.removeGoneFromController(network.id, kind, lines.length === 0 && read === targets.length ? null : whole, seen);
     if (removed > 0) log(`${count(removed, "device")} no longer in ${name} ${removed === 1 ? "was" : "were"} removed.`);
