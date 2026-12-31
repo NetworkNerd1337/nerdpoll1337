@@ -2049,4 +2049,43 @@ ALTER TABLE new_routing_peers RENAME TO routing_peers;
 CREATE INDEX routing_peers_device ON routing_peers (device_id);
 `,
   },
+  {
+    id: 69,
+    name: "Spanning tree and MLAG pairs",
+    rebuild: true,
+    sql: `
+-- Each switch's place in its spanning tree (#300). blocked is a JSON array of {interface, state}: its ports that are up and do not forward.
+CREATE TABLE spanning_tree (
+  device_id INTEGER PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+  bridge_mac TEXT NOT NULL DEFAULT '',
+  root_mac TEXT NOT NULL,
+  root_priority INTEGER NOT NULL DEFAULT 0,
+  root_cost INTEGER,
+  root_port TEXT NOT NULL DEFAULT '',
+  blocked TEXT NOT NULL DEFAULT '[]'
+);
+
+-- redundancy is rebuilt to allow MLAG pairs (#301). ports is a JSON array: the port-channels such a pair shares.
+CREATE TABLE new_redundancy (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('hsrp', 'vrrp', 'ha', 'mlag')),
+  interface TEXT NOT NULL DEFAULT '',
+  group_id INTEGER,
+  addresses TEXT NOT NULL DEFAULT '[]',
+  role TEXT NOT NULL DEFAULT '' CHECK (role IN ('', 'active', 'standby')),
+  state TEXT NOT NULL DEFAULT '',
+  priority INTEGER,
+  unit TEXT NOT NULL DEFAULT '' CHECK (unit IN ('', 'primary', 'secondary')),
+  mode TEXT NOT NULL DEFAULT '',
+  peers TEXT NOT NULL DEFAULT '[]',
+  ports TEXT NOT NULL DEFAULT '[]'
+);
+INSERT INTO new_redundancy (id, device_id, kind, interface, group_id, addresses, role, state, priority, unit, mode, peers)
+SELECT id, device_id, kind, interface, group_id, addresses, role, state, priority, unit, mode, peers FROM redundancy;
+DROP TABLE redundancy;
+ALTER TABLE new_redundancy RENAME TO redundancy;
+CREATE INDEX redundancy_device ON redundancy (device_id);
+`,
+  },
 ];

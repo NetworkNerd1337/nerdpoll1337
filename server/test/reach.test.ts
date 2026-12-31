@@ -563,9 +563,9 @@ describe("routed links", () => {
     ]);
     expect(a.links).toEqual(
       expect.arrayContaining([
-        { kind: "ospf", label: "OSPF", inferred: true, localInterface: "GigabitEthernet0/0/0", remoteDeviceId: expect.any(Number), remoteName: "wan-b.example.com", remoteInterface: "GigabitEthernet0/0/0", members: [] },
-        { kind: "bgp", label: "BGP AS 64500", inferred: true, localInterface: "GigabitEthernet0/0/1", remoteDeviceId: null, remoteName: "203.0.113.45", remoteInterface: "203.0.113.45", members: [] },
-        { kind: "subnet", label: "subnet 198.51.100.48/30", inferred: true, localInterface: "GigabitEthernet0/0/2", remoteDeviceId: expect.any(Number), remoteName: "fw9.example.com", remoteInterface: "wan1", members: [] },
+        { kind: "ospf", label: "OSPF", inferred: true, localInterface: "GigabitEthernet0/0/0", remoteDeviceId: expect.any(Number), remoteName: "wan-b.example.com", remoteInterface: "GigabitEthernet0/0/0", members: [], blocked: [] },
+        { kind: "bgp", label: "BGP AS 64500", inferred: true, localInterface: "GigabitEthernet0/0/1", remoteDeviceId: null, remoteName: "203.0.113.45", remoteInterface: "203.0.113.45", members: [], blocked: [] },
+        { kind: "subnet", label: "subnet 198.51.100.48/30", inferred: true, localInterface: "GigabitEthernet0/0/2", remoteDeviceId: expect.any(Number), remoteName: "fw9.example.com", remoteInterface: "wan1", members: [], blocked: [] },
       ]),
     );
     // The OSPF pair is not drawn twice (once from each end, once again as a subnet).

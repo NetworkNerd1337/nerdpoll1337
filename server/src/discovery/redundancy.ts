@@ -1,15 +1,17 @@
 import { underAny } from "../mibs/platforms.js";
 import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6 } from "./ip.js";
-import type { SnmpClient, SnmpValue } from "./snmp.js";
-import { addressCell, cell, numberCell, readColumn, readColumns } from "./tables.js";
+import type { SnmpClient } from "./snmp.js";
+import { addressCell, cell, numberCell, readColumn, readColumns, scalars } from "./tables.js";
 
 /**
  * Redundancy (#296): the gateway addresses a device shares with others (HSRP
- * and VRRP), and the high-availability pair a firewall is in. Read only with
- * GET and walks, from the standard MIBs and the vendors' own objects.
+ * and VRRP), the high-availability pair a firewall is in, and the pair of
+ * switches that act as one for a port-channel (MLAG, #301; Cisco calls it
+ * vPC). Read only with GET and walks, from the standard MIBs and the vendors'
+ * own objects.
  */
-export const REDUNDANCY_KINDS = ["hsrp", "vrrp", "ha"] as const;
+export const REDUNDANCY_KINDS = ["hsrp", "vrrp", "ha", "mlag"] as const;
 export type RedundancyKind = (typeof REDUNDANCY_KINDS)[number];
 
 /** Another member, as far as this device names it. */
@@ -17,13 +19,13 @@ export type RedundancyPeer = { name: string; serial: string; address: string; st
 
 export type RedundancySnapshot = {
   kind: RedundancyKind;
-  /** The interface the group is on; "" for a firewall pair. */
+  /** The interface the group is on; "" for a firewall pair. An MLAG pair's is its peer link. */
   interface: string;
-  /** The HSRP group or VRRP virtual router ID; null for a firewall pair. */
+  /** The HSRP group, VRRP virtual router ID, or MLAG domain; null for a firewall pair. */
   group: number | null;
   /** The shared addresses. A firewall pair has them only where the device lists them (Check Point). */
   addresses: string[];
-  /** Whether this device carries the traffic. "" when it does neither, or does not say. */
+  /** Whether this device carries the traffic. "" when it does neither, does not say, or is in an MLAG pair, where both do. */
   role: "active" | "standby" | "";
   /** The state in the protocol's or the vendor's own words. */
   state: string;
@@ -33,6 +35,8 @@ export type RedundancySnapshot = {
   /** How a firewall pair shares its work, such as active-passive. */
   mode: string;
   peers: RedundancyPeer[];
+  /** The port-channels an MLAG pair shares. */
+  ports?: string[];
 };
 
 /** What a poll read. A kind the device did not answer for is in `unanswered`: what is stored of it stays. */
@@ -53,7 +57,8 @@ const VRRP_STATES = ["", "Initialize", "Backup", "Master"];
 
 const peer = (facts: Partial<RedundancyPeer>): RedundancyPeer => ({ name: "", serial: "", address: "", state: "", ...facts });
 
-type Interfaces = { ifIndex: number; name: string; ipv4: { address: string }[]; ipv6?: { address: string }[] }[];
+type Interfaces = { ifIndex: number; name: string; ipv4: { address: string }[]; ipv6?: { address: string }[]; memberOf?: string }[];
+type Neighbors = { localInterface: string; remoteName: string }[];
 
 function nameOf(interfaces: Interfaces, ifIndex: number): string {
   return interfaces.find((item) => item.ifIndex === ifIndex)?.name ?? `ifIndex ${ifIndex}`;
@@ -134,18 +139,6 @@ async function vrrp(client: SnmpClient, interfaces: Interfaces): Promise<Redunda
     }
   }
   return out.length === 0 && (v2 === null || v3 === null) ? null : out;
-}
-
-/** Scalars by name, or null when the device did not answer, or refused. */
-async function scalars<K extends string>(client: SnmpClient, oids: Record<K, string>): Promise<Record<K, SnmpValue> | null> {
-  const names = Object.keys(oids) as K[];
-  try {
-    const values = await client.get(names.map((name) => oids[name]));
-    return Object.fromEntries(names.map((name, i) => [name, values[i] ?? null])) as Record<K, SnmpValue>;
-  } catch {
-    // The device was read: it only does not say this. A device that went quiet is noted by the ReadTracker.
-    return null;
-  }
 }
 
 const pair = (facts: Partial<RedundancySnapshot>): RedundancySnapshot => ({ kind: "ha", interface: "", group: null, addresses: [], role: "", state: "", priority: null, unit: "", mode: "", peers: [], ...facts });
@@ -253,11 +246,49 @@ export const PAIR_SOURCES: readonly PairSource[] = [
   { mib: "SFOS-FIREWALL-MIB", oid: [`${E}.2604.5`], read: sophos },
 ];
 
-/** Everything a device says about its redundancy. `serial` is its own serial number, which tells it from its peers. */
-export async function collectRedundancy(client: SnmpClient, system: { sysObjectId: string; sysDescr: string }, interfaces: Interfaces, serial: string): Promise<RedundancyRead> {
+/** CISCO-VPC-MIB, index the vPC domain: cVpcRoleTable, the peer's keep-alive address, the peer link, and cVpcStatusHostLinkTable (domain.vPC). */
+const VPC = `${E}.9.9.807.1`;
+/** cVpcRoleStatus: what the device is now, whatever it was set up as. A primary that yielded its role is an operational secondary. */
+const VPC_ROLES: Record<number, string> = { 1: "Secondary", 2: "Primary", 3: "Primary", 4: "Secondary", 5: "No peer" };
+async function vpc(client: SnmpClient, interfaces: Interfaces, neighbors: Neighbors): Promise<RedundancySnapshot[] | null> {
+  const roles = await readColumn(client, `${VPC}.2.1.1.2`, 64);
+  if (!roles?.size) return roles && [];
+  const read = await readColumns(client, { address: `${VPC}.1.1.1.3`, priority: `${VPC}.2.1.1.10`, peerLink: `${VPC}.4.1.1.2`, shared: `${VPC}.4.2.1.3` });
+  return [...roles].flatMap(([index, value]) => {
+    const domain = Number(index);
+    if (!Number.isInteger(domain) || domain === 0) return [];
+    const linkIndex = numberCell(read.peerLink.get(index)) ?? 0;
+    const peerLink = linkIndex > 0 ? nameOf(interfaces, linkIndex) : "";
+    // The switch at the far end of the peer link is the peer, by the name CDP or LLDP gives it.
+    const ends = new Set([peerLink, ...interfaces.filter((item) => peerLink !== "" && item.memberOf === peerLink).map((item) => item.name)]);
+    const names = new Set(neighbors.filter((item) => peerLink !== "" && ends.has(item.localInterface)).map((item) => item.remoteName.replace(/\(.*\)$/, "").trim()).filter(Boolean));
+    const state = VPC_ROLES[numberCell(value) ?? 0] ?? "";
+    const name = names.size === 1 ? [...names][0]! : "";
+    const address = addressCell(read.address.get(index));
+    const ports = [...read.shared].filter(([key]) => key.startsWith(`${index}.`)).map(([, port]) => numberCell(port) ?? 0).filter((port) => port > 0).map((port) => nameOf(interfaces, port));
+    return [
+      {
+        kind: "mlag" as const,
+        interface: peerLink,
+        group: domain,
+        addresses: [],
+        role: "" as const,
+        state,
+        priority: numberCell(read.priority.get(index)),
+        unit: "" as const,
+        mode: "vPC",
+        peers: name || address ? [peer({ name, address, state: state === "Primary" ? "Secondary" : state === "Secondary" ? "Primary" : "" })] : [],
+        ports: [...new Set(ports)],
+      },
+    ];
+  });
+}
+
+/** Everything a device says about its redundancy. `serial` is its own serial number, which tells it from its peers; its neighbors name the peer of an MLAG pair. */
+export async function collectRedundancy(client: SnmpClient, system: { sysObjectId: string; sysDescr: string }, interfaces: Interfaces, serial: string, neighbors: Neighbors = []): Promise<RedundancyRead> {
   const { platform } = identify(system.sysObjectId, system.sysDescr);
   const source = PAIR_SOURCES.find((item) => underAny(system.sysObjectId, item.oid) && (!item.platforms || item.platforms.includes(platform)));
-  const answers = await Promise.all([underAny(system.sysObjectId, [`${E}.9`]) ? hsrp(client, interfaces) : [], vrrp(client, interfaces), source ? source.read(client, serial) : []]);
+  const answers = await Promise.all([underAny(system.sysObjectId, [`${E}.9`]) ? hsrp(client, interfaces) : [], vrrp(client, interfaces), source ? source.read(client, serial) : [], platform === "Cisco NX-OS" ? vpc(client, interfaces, neighbors) : []]);
   const read = REDUNDANCY_KINDS.map((kind, i): [RedundancyKind, RedundancySnapshot[] | null] => [kind, answers[i] ?? null]);
   return { items: read.flatMap(([, items]) => items ?? []), unanswered: read.filter(([, items]) => items === null).map(([kind]) => kind) };
 }

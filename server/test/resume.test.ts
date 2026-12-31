@@ -63,6 +63,7 @@ describe("the network's state as a scan began", () => {
       links: new Map(),
       peers: new Map(),
       components: new Map([["1|power-supply|1", { deviceId: 1, serial: "SYNTH0001" }]]),
+      spanningTree: new Map([[1, { rootMac: "02:00:5e:00:76:01", root: "core1", blocked: [{ interface: "Gi1/0/2", state: "blocking" }] }]]),
       redundancy: new Map([["1|hsrp|Vlan10|10", { deviceId: 1, text: "HSRP group 10 on Vlan10", role: "active", state: "active", unit: "" }]]),
       configs: new Map([[1, 7]]),
     } as unknown as Parameters<typeof stateToJson>[0];

@@ -153,7 +153,7 @@ describe("device exports", () => {
     expect(peers[1]).toMatch(/^bgp,,198\.51\.100\.8,198\.51\.100\.9,198\.51\.100\.9,64500,Established,yes,,snmp$/);
 
     const links = lines((await get("links")).text);
-    expect(links[0]).toBe("kind,localInterface,remoteName,remoteInterface,inferred,label,members");
+    expect(links[0]).toBe("kind,localInterface,remoteName,remoteInterface,inferred,label,members,blocked");
     expect(links.slice(1).some((row) => row.includes(",access1.example.com,Ethernet1,"))).toBe(true);
 
     expect(lines((await get("vlans")).text)).toEqual(["id,name"]);

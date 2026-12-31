@@ -11,6 +11,9 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** EIGRP and IS-IS neighbors, with links between the routers they join.
 - **Added:** VRFs of older Cisco devices, and Cisco BGP sessions inside a VRF, over SNMP. If your SNMP view is limited, see [MIBs to allow in the read view](docs/discovery.md#mibs-to-allow-in-the-read-view) for this and the three above.
 - **Added:** Cisco Firepower Threat Defense, SAN-OS on older MDS switches, and ISE are named as what they are, with their role. The next scan corrects those you have. A Catalyst 9800 that NerdPoll finds from now on has the role wireless, not router. For one you already have, set the role on its page.
+- **Added:** spanning tree over SNMP. A switch's page names the root and lists the ports it blocks, and the Map marks a blocked link at the end that blocks it. A new root, or a port that starts or stops blocking, is a change in the history. See [Spanning tree](docs/discovery.md#spanning-tree).
+- **Added:** Cisco vPC pairs: the domain, which switch is the primary, the peer link, and the port-channels both share. They are where other redundancy is. See [Redundancy](docs/discovery.md#redundancy).
+- **Added:** IPv6 neighbor tables over SNMP. A host with only an IPv6 address has it in the endpoints, and the crawl can find a neighbor by it.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30

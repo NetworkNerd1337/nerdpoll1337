@@ -1,11 +1,11 @@
 /**
  * Redundancy (#296) from stored data: which devices share a gateway address
- * (HSRP, VRRP) or make up a firewall pair, and what each does in it. Worked
+ * (HSRP, VRRP), make up a firewall pair, or act as one switch (MLAG), and what each does in it. Worked
  * out when it is read. What a device does not say is not guessed.
  */
 import { inSubnet } from "../discovery/ip.js";
 import type { RedundancyKind, RedundancyPeer, RedundancySnapshot } from "../discovery/redundancy.js";
-import { addressesOf, vrfCompatible } from "./links.js";
+import { addressesOf, shortName, vrfCompatible } from "./links.js";
 import type { DeviceRow, InterfaceRow } from "./store.js";
 
 export type RedundancyRow = {
@@ -23,10 +23,12 @@ export type RedundancyRow = {
   mode: string;
   /** JSON: RedundancyPeer[]. */
   peers: string;
+  /** JSON: string[], the port-channels an MLAG pair shares. */
+  ports: string;
 };
 
 /** One device's place in a group. */
-export type RedundancyMember = { deviceId: number; name: string; interface: string; role: RedundancySnapshot["role"]; state: string; priority: number | null; unit: RedundancySnapshot["unit"] };
+export type RedundancyMember = { deviceId: number; name: string; interface: string; role: RedundancySnapshot["role"]; state: string; priority: number | null; unit: RedundancySnapshot["unit"]; ports: string[] };
 
 export type RedundancyGroup = {
   kind: RedundancyKind;
@@ -40,9 +42,9 @@ export type RedundancyGroup = {
 };
 
 /** Several groups of one device: a row of its page. */
-export type DeviceRedundancy = Omit<RedundancySnapshot, "peers"> & { members: Omit<RedundancyMember, "unit" | "priority">[]; others: RedundancyPeer[] };
+export type DeviceRedundancy = Omit<RedundancySnapshot, "peers" | "ports"> & { ports: string[]; members: Omit<RedundancyMember, "unit" | "priority" | "ports">[]; others: RedundancyPeer[] };
 
-export const REDUNDANCY_NAME: Record<RedundancyKind, string> = { hsrp: "HSRP", vrrp: "VRRP", ha: "HA" };
+export const REDUNDANCY_NAME: Record<RedundancyKind, string> = { hsrp: "HSRP", vrrp: "VRRP", ha: "HA", mlag: "MLAG" };
 
 function parse<T>(text: string): T[] {
   try {
@@ -57,9 +59,13 @@ export const sharedAddresses = (row: RedundancyRow): string[] => parse<string>(r
 /** What one row says of its device: active, standby, or the state in the protocol's own word. */
 export const roleText = (row: Pick<RedundancyRow, "role" | "state">): string => row.role || row.state.toLowerCase() || "unknown";
 
-/** A group or pair as a change names it: `HSRP group 10 on Vlan10 (192.0.2.1)`, `HA pair`. */
+/** What a failover changes: the role, or in an MLAG pair, where both switches forward, which of them is the primary. */
+export const redundancyRole = (row: Pick<RedundancyRow, "kind" | "role" | "state">): string => (row.kind === "mlag" ? row.state : row.role);
+
+/** A group or pair as a change names it: `HSRP group 10 on Vlan10 (192.0.2.1)`, `HA pair`, `MLAG domain 10`. */
 export function redundancySubject(row: RedundancyRow): string {
   if (row.kind === "ha") return "HA pair";
+  if (row.kind === "mlag") return `MLAG domain ${row.group_id}`;
   const addresses = sharedAddresses(row);
   return `${REDUNDANCY_NAME[row.kind]} group ${row.group_id} on ${row.interface}${addresses.length > 0 ? ` (${addresses.join(", ")})` : ""}`;
 }
@@ -67,7 +73,7 @@ export function redundancySubject(row: RedundancyRow): string {
 /** One device's redundancy in a few words, for a diagram: `HA active`, `HSRP standby`, `HSRP active in 2 of 5 groups`. */
 export function redundancyText(rows: RedundancyRow[]): string {
   const parts: string[] = [];
-  for (const kind of ["ha", "hsrp", "vrrp"] as const) {
+  for (const kind of ["ha", "mlag", "hsrp", "vrrp"] as const) {
     const own = rows.filter((row) => row.kind === kind);
     if (own.length === 0) continue;
     const words = new Set(own.map(roleText));
@@ -108,6 +114,18 @@ function samePair(a: Entry, b: Entry, all: Entry[]): boolean {
   return mine.length === 1 && theirs.length === 1 && mine[0] === b;
 }
 
+/**
+ * Whether two switches are one MLAG pair: one names the other as the neighbor on its peer link, or keeps alive to an
+ * address only that one has. The domain number alone says nothing: many pairs have the same.
+ */
+function sameMlag(a: Entry, b: Entry, all: Entry[], holds: Holds): boolean {
+  const points = (one: Entry, two: Entry) =>
+    one.peers.some((peer) => (peer.name ? isNamed(two.device, peer.name) : peer.address !== "" && holds(two, peer.address) && !all.some((third) => third !== one && third !== two && holds(third, peer.address))));
+  return points(a, b) || points(b, a);
+}
+type Holds = (entry: Entry, address: string) => boolean;
+const isNamed = (device: DeviceRow, name: string) => [device.sys_name, device.hostname].some((own) => own !== "" && (own.toLowerCase() === name.toLowerCase() || shortName(own).toLowerCase() === shortName(name).toLowerCase()));
+
 /** Every group and pair among these devices, in the order of their rows. Devices of two networks are never joined. */
 export function redundancyGroups(data: { devices: DeviceRow[]; interfaces: InterfaceRow[]; redundancy?: RedundancyRow[] }): RedundancyGroup[] {
   const rows = data.redundancy ?? [];
@@ -116,6 +134,7 @@ export function redundancyGroups(data: { devices: DeviceRow[]; interfaces: Inter
   const ports = new Map(data.interfaces.map((item) => [`${item.device_id} ${item.name}`, item]));
   const holders = new Map<string, Set<number>>();
   for (const item of data.interfaces) for (const entry of addressesOf(item)) holders.set(entry.address, (holders.get(entry.address) ?? new Set()).add(item.device_id));
+  const holds: Holds = (entry, address) => entry.device.management_ip === address || holders.get(address)?.has(entry.device.id) === true;
   // Only rows of one network, kind, and group number can be one group.
   const buckets = new Map<string, Entry[]>();
   for (const row of rows) {
@@ -129,7 +148,7 @@ export function redundancyGroups(data: { devices: DeviceRow[]; interfaces: Inter
   for (const bucket of buckets.values()) {
     const sets: Entry[][] = [];
     for (const entry of bucket) {
-      const set = sets.find((list) => !list.some((other) => other.device.id === entry.device.id) && list.some((other) => (entry.row.kind === "ha" ? samePair(entry, other, bucket) : sameGateway(entry, other))));
+      const set = sets.find((list) => !list.some((other) => other.device.id === entry.device.id) && list.some((other) => (entry.row.kind === "ha" ? samePair(entry, other, bucket) : entry.row.kind === "mlag" ? list.length === 1 && sameMlag(entry, other, bucket, holds) : sameGateway(entry, other))));
       if (set) set.push(entry);
       else sets.push([entry]);
     }
@@ -139,8 +158,8 @@ export function redundancyGroups(data: { devices: DeviceRow[]; interfaces: Inter
       for (const entry of set) {
         for (const peer of entry.peers) {
           const known =
-            peer.serial || peer.address
-              ? inSet((other) => (peer.serial !== "" && other.device.serial === peer.serial) || (peer.address !== "" && (other.device.management_ip === peer.address || holders.get(peer.address)?.has(other.device.id) === true)))
+            entry.row.kind !== "mlag" && (peer.serial || peer.address)
+              ? inSet((other) => (peer.serial !== "" && other.device.serial === peer.serial) || (peer.address !== "" && holds(other, peer.address)))
               : set.length > 1;
           if (!known) others.set(`${peer.serial}|${peer.address}|${peer.name}`, peer);
         }
@@ -150,7 +169,7 @@ export function redundancyGroups(data: { devices: DeviceRow[]; interfaces: Inter
         group: set[0]!.row.group_id,
         addresses: [...new Set(set.flatMap((entry) => entry.addresses))],
         mode: set.find((entry) => entry.row.mode)?.row.mode ?? "",
-        members: set.map(({ row, device }) => ({ deviceId: device.id, name: device.sys_name || device.management_ip, interface: row.interface, role: row.role, state: row.state, priority: row.priority, unit: row.unit })),
+        members: set.map(({ row, device }) => ({ deviceId: device.id, name: device.sys_name || device.management_ip, interface: row.interface, role: row.role, state: row.state, priority: row.priority, unit: row.unit, ports: parse<string>(row.ports) })),
         others: [...others.values()],
       });
     }
@@ -174,6 +193,7 @@ export function redundancyOf(deviceId: number, groups: RedundancyGroup[]): Devic
         priority: own.priority,
         unit: own.unit,
         mode: group.mode,
+        ports: own.ports,
         members: group.members.filter((member) => member !== own).map(({ deviceId: id, name, interface: port, role, state }) => ({ deviceId: id, name, interface: port, role, state })),
         others: group.others,
       },

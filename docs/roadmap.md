@@ -19,6 +19,8 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 - [The CBOM](#the-cbom)
 - [AI identification](#ai-identification)
 - [HTTPS in NerdPoll](#https-in-nerdpoll)
+- [More depth over SNMP](#more-depth-over-snmp)
+- [New ways to discover](#new-ways-to-discover)
 - [Future ideas (not committed)](#future-ideas-not-committed)
 - [What NerdPoll will not do](#what-nerdpoll-will-not-do)
 - [Suggest something](#suggest-something)
@@ -26,7 +28,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built. The plans keep their issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built, except [new ways to discover](#new-ways-to-discover), which is under way. The plans keep their issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -37,10 +39,10 @@ See [Discovering networks](discovery.md).
 - **Polling:** SNMP v2c and v3, and [gNMI with OpenConfig](discovery.md#gnmi-polling) beside SNMP or instead of it. Devices that answer only SSH work too (Cisco, Arista, Juniper, Huawei, H3C, Fortinet, Palo Alto Networks, MikroTik).
 - **Neighbors:** CDP and LLDP over SNMP or SSH, and OSPF, BGP, EIGRP, and IS-IS neighbors, OSPFv3 and IPv6 BGP included.
 - **Wireless:** the [access points](discovery.md#access-points) of Cisco and Aruba wireless controllers.
-- **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active. See [Redundancy](discovery.md#redundancy).
-- **Crawling:** NerdPoll follows neighbors, over IPv6 too, with ARP and DNS lookups for neighbors without an address.
+- **Redundancy:** which gateway of an HSRP or VRRP group, and which firewall of a pair, is active, and vPC pairs. See [Redundancy](discovery.md#redundancy).
+- **Crawling:** NerdPoll follows neighbors, over IPv6 too, with ARP, IPv6 neighbor, and DNS lookups for neighbors without an address.
 - **Links:** inferred routed and subnet links, and port-channels drawn as one link.
-- **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports.
+- **Layer 2 and VRFs:** VRFs on interfaces and routing peers, and VLANs on switches and switch ports, and the spanning tree with the links it blocks.
 - **Endpoints:** optionally, the hosts on access ports, with their MAC and IP addresses.
 - **Scans:** on demand or on a schedule.
 - **Change history:** what each scan found had changed, on a Changes page, each device's History, and each scan.
@@ -102,7 +104,7 @@ Each minor version is a milestone with a [code name](releases.md#code-names) fro
 | `1.6.0` | Lookout | Released. See what needs attention, and find anything on the network: the [Needs attention](features.md#needs-attention) card, the [Checks page](nerdgram.md#the-checks-page), [interfaces and endpoints](features.md#interfaces-and-endpoints) across the inventory, the same [filters](features.md#filters-pages-share) on every page, and [names for unknown hosts](features.md#unknown-hosts). |
 | `1.7.0` | Sounding | Released. Know what is in use, and hear only of what is new: [subnets and VLANs](features.md#subnets-and-vlans), [configuration search and rules](configurations.md), [accepted findings](crypto.md#accept-a-finding), and [webhooks for some networks and sites](webhooks.md#limit-a-webhook-to-networks-and-sites). |
 | `1.8.0` | Spyglass | Released. Know what each device is: more [vendors and platforms](discovery.md#vendor-and-platform), [model names](discovery.md#models) with no MIB to import, and [MIB import](discovery.md#import-mibs) in one step, with an [Operator role](users.md#roles) for whoever looks after the MIBs. Also [a signing request](https.md#get-a-certificate-from-a-ca) for a certificate from a CA. |
-| Next | Not chosen | Nothing is planned yet. It may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
+| Next | Not chosen | More of what a network is made of: [new ways to discover](#new-ways-to-discover). More may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
 
 ## The plans after the cloud collectors
 
@@ -314,6 +316,19 @@ What devices say over SNMP that NerdPoll did not read yet (built):
 2. **Access points** (#295) behind Cisco and Aruba wireless controllers.
 3. **Redundancy** (#296): HSRP, VRRP, and firewall pairs, with who is active.
 4. **Routing** (#297): EIGRP and IS-IS neighbors, and the VRFs older Cisco devices and BGP sessions are in.
+
+## New ways to discover
+
+More from the ways NerdPoll reads devices now, then sources it does not use yet (#310, under way). The steps come in this order:
+
+1. **More over SNMP** (built): IPv6 neighbors (#299), spanning tree (#300), and vPC pairs (#301).
+2. **More over SSH and gNMI:** endpoints and access points over SSH (#302), VLANs and VRFs on Fortinet and MikroTik, and more from Comware (#303), and endpoints, IS-IS, and VRRP over gNMI (#304).
+3. **Network controllers:** UniFi (#305) and Meraki (#306).
+4. **More controllers** (#307): Juniper Mist, Aruba Central, and Cisco Catalyst Center.
+5. **Virtualization hosts** (#308): VMware vCenter and Proxmox VE.
+6. **A rescan on a trap or a syslog message** (#309): the message only says which device to read again. NerdPoll keeps no messages and raises no alerts from them.
+
+Left out on purpose: NETCONF and RESTCONF, live gNMI streams, ping sweeps, mDNS, and signing in to Windows hosts.
 
 ## Future ideas (not committed)
 

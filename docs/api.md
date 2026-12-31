@@ -274,7 +274,8 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" http://127.0.0.1:8790/api/dev
 | `vlans` | The switch's [VLANs](discovery.md#vlans) as `{id, name}`, by ID. `name` is empty when the switch gives none. |
 | `neighbors` | Its [CDP and LLDP neighbors](#neighbor-fields). |
 | `routingPeers` | Its [OSPF, BGP, EIGRP, and IS-IS peers](#routing-peer-fields). |
-| `redundancy` | Its [gateway groups and firewall pair](#redundancy-fields). |
+| `redundancy` | Its [gateway groups, firewall pair, and MLAG pair](#redundancy-fields). |
+| `spanningTree` | Its place in the [spanning tree](#spanning-tree-fields), or `null` for none. |
 | `accessPointCount`, `accessPointsDown` | For a wireless controller, how many [access points](#access-point-fields) it manages, and how many of them are down. |
 | `links` | The [lines NerdGram draws](#link-fields). |
 | `nerdgramConnections` | How many NerdGram connections that are on draw the device's network, as its own diagram or in a combined one. No NerdGram is asked. |
@@ -334,15 +335,27 @@ Each group or pair the device is in. See [Redundancy](discovery.md#redundancy).
 
 | Field | What it holds |
 | --- | --- |
-| `kind` | `hsrp`, `vrrp`, or `ha` for a firewall pair. |
-| `interface`, `group` | The interface and the group number. Empty and `null` for a firewall pair. |
+| `kind` | `hsrp`, `vrrp`, `ha` for a firewall pair, or `mlag` for two switches that act as one. |
+| `interface`, `group` | The interface and the group number. Empty and `null` for a firewall pair. For an MLAG pair, the peer link and the domain. |
 | `addresses` | The shared addresses. Empty when the device does not list them. |
-| `role`, `state` | `active` or `standby`, or empty when it is neither or does not say. `state` is the vendor's own word. |
+| `role`, `state` | `active` or `standby`, or empty when it is neither, does not say, or is in an MLAG pair. `state` is the vendor's own word: `Primary`, `Secondary`, or `No peer` in an MLAG pair. |
 | `priority` | The device's priority, or `null`. |
 | `unit` | `primary` or `secondary` on a Cisco ASA or FTD. Empty otherwise. |
-| `mode` | How a firewall pair works, such as `active-passive`. Empty otherwise. |
+| `mode` | How a firewall pair works, such as `active-passive`, or `vPC`. Empty otherwise. |
+| `ports` | The port-channels an MLAG pair shares, by name. |
 | `members` | The other members NerdPoll polls: `{deviceId, name, interface, role, state}`. |
 | `others` | Members NerdPoll holds no device for, as far as the device names them: `{name, serial, address, state}`. |
+
+#### Spanning tree fields
+
+What a switch says of its [spanning tree](discovery.md#spanning-tree).
+
+| Field | What it holds |
+| --- | --- |
+| `bridgeMac`, `isRoot` | The switch's own bridge address, and whether it is the root. |
+| `root` | `{mac, priority, deviceId, name}`. `deviceId` is `null` and `name` empty when no device in the network has the address, or several do. |
+| `rootCost`, `rootPort` | The cost of the way to the root (or `null`), and the port toward it. Empty on the root. |
+| `blocked` | The ports that are up and do not forward: `{interface, state}`. `state` is `blocking` or `broken`. |
 
 #### Access point fields
 
@@ -447,6 +460,7 @@ Items are newest first. The changes of one scan are in the order it found them. 
 | Links | `link_gained`, `link_lost`, `hybrid_link_gained`, `hybrid_link_lost` |
 | Routing peers | `peer_up`, `peer_down` |
 | [Redundancy](discovery.md#redundancy) | `redundancy_changed` |
+| [Spanning tree](discovery.md#spanning-tree) | `spanning_tree_changed`. `subject` is the port, or empty for another root. |
 | Hardware | `component_added`, `component_removed`, `component_replaced` |
 | Configuration | `config_changed` |
 | Cryptography | `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` |
@@ -614,7 +628,8 @@ The document is JSON. Fields are never removed or renamed within one `schemaVers
 | `interfaces` | Every interface of every device, not only those with an address or a link. See [Topology interfaces](#topology-interfaces). |
 | `links` | One per link, each listed once. See [Topology links](#topology-links). |
 | `routingPeers` | `deviceId`, then the [routing peer fields](#routing-peer-fields) of a device. |
-| `redundancyGroups` | Each [gateway group and firewall pair](discovery.md#redundancy) once: `{kind, group, addresses, mode, members, others}`. A member is `{deviceId, name, interface, role, state, priority, unit}`. The fields are those of [a device's](#redundancy-fields). Added within schema version 1. |
+| `redundancyGroups` | Each [gateway group, firewall pair, and MLAG pair](discovery.md#redundancy) once: `{kind, group, addresses, mode, members, others}`. A member is `{deviceId, name, interface, role, state, priority, unit, ports}`. The fields are those of [a device's](#redundancy-fields). Added within schema version 1. |
+| `spanningTree` | `deviceId`, then the [spanning tree fields](#spanning-tree-fields). Added within schema version 1. |
 | `accessPoints` | `deviceId`, the wireless controller, then the [access point fields](#access-point-fields). Added within schema version 1. |
 | `vlans` | Each switch's VLANs: `{deviceId, id, name}`. |
 | `components` | Each device's [hardware](discovery.md#hardware), in ENTITY-MIB order: `deviceId`, then the [hardware fields](#hardware-fields). |
@@ -657,6 +672,7 @@ Each interface has:
 | `b` | The far end: `{deviceId, interface, external}`. |
 | `links[].b.external` | `null` when `b.deviceId` is a device in this document. Otherwise `b.deviceId` is `null` and `external` names the far end: `{name, platform, role, address, deviceId}`. |
 | `members` | For a port-channel, its member ports as `{a, b}` pairs. Empty otherwise. |
+| `blocked` | The ends whose switch blocks the link by [spanning tree](discovery.md#spanning-tree): `a`, `b`, or both. Empty for a link that forwards. Added within schema version 1. |
 
 The `deviceId` in `external` is set for a device NerdPoll holds in a network not in this document. It is `null` for a neighbor NerdPoll did not poll.
 

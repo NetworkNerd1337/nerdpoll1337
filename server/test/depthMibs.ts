@@ -2,6 +2,7 @@
 // routers answer (#295 to #297), set on a synthetic agent. Documentation
 // addresses and made-up serial numbers only.
 import { OID } from "../src/discovery/collect.js";
+import { STP } from "../src/discovery/spanningTree.js";
 import type { FakeAgent } from "./helpers.js";
 import { v6Bytes } from "./helpers.js";
 
@@ -157,5 +158,48 @@ export function setBgpPeer3(agent: FakeAgent, peers: { vrfId: number; vrf: strin
     agent.values.set(`${OID.cbgpPeer3RemoteAs}.${index}`, peer.as);
     if (peer.local) agent.values.set(`${OID.cbgpPeer3LocalAddr}.${index}`, inetBytes(peer.local));
   }
+  return agent;
+}
+
+/** IPv6 neighbors (#299), in IP-MIB or on older IOS in Cisco's own. type 3 is dynamic; state 1 reachable, 5 invalid, 7 incomplete. */
+export function setAddressTable(agent: FakeAgent, mib: "standard" | "cisco", entries: { ifIndex: number; ip: string; mac: string; type?: number; state?: number }[]): FakeAgent {
+  const oids =
+    mib === "standard"
+      ? { mac: OID.ipNetToPhysicalPhysAddress, type: OID.ipNetToPhysicalType, state: OID.ipNetToPhysicalState }
+      : { mac: OID.cInetNetToMediaPhysAddress, type: OID.cInetNetToMediaType, state: OID.cInetNetToMediaState };
+  for (const entry of entries) {
+    const bytes = [...inetBytes(entry.ip)];
+    const index = `${entry.ifIndex}.${bytes.length === 16 ? 2 : 1}.${bytes.length}.${bytes.join(".")}`;
+    agent.values.set(`${oids.mac}.${index}`, macBytes(entry.mac));
+    agent.values.set(`${oids.type}.${index}`, entry.type ?? 3);
+    agent.values.set(`${oids.state}.${index}`, entry.state ?? 1);
+  }
+  return agent;
+}
+
+/** A switch's spanning tree (#300). Its bridge ports are numbered from 301. states: 2 blocking, 5 forwarding, 6 broken. */
+export function setSpanningTree(agent: FakeAgent, tree: { bridge: string; root: string; priority?: number; cost?: number; rootPort?: number; ports: { ifIndex: number; state?: number }[] }): FakeAgent {
+  const bridgePort = (ifIndex: number) => 301 + tree.ports.findIndex((port) => port.ifIndex === ifIndex);
+  agent.values.set(STP.bridgeAddress, macBytes(tree.bridge));
+  const priority = Buffer.alloc(2);
+  priority.writeUInt16BE(tree.priority ?? 32769);
+  agent.values.set(STP.designatedRoot, Buffer.concat([priority, macBytes(tree.root)]));
+  agent.values.set(STP.rootCost, tree.cost ?? 0);
+  agent.values.set(STP.rootPort, tree.rootPort === undefined ? 0 : bridgePort(tree.rootPort));
+  for (const port of tree.ports) {
+    agent.values.set(`${STP.basePortIfIndex}.${bridgePort(port.ifIndex)}`, port.ifIndex);
+    agent.values.set(`${STP.portState}.${bridgePort(port.ifIndex)}`, port.state ?? 5);
+  }
+  return agent;
+}
+
+/** A vPC domain (#301). role: 1 primary that is an operational secondary, 2 primary, 3 secondary that is an operational primary, 4 secondary, 5 no peer. */
+export function setVpc(agent: FakeAgent, vpc: { domain: number; role: number; peerAddress?: string; peerLink?: number; shared?: number[]; priority?: number }): FakeAgent {
+  const base = `${E}.9.9.807.1`;
+  agent.values.set(`${base}.2.1.1.2.${vpc.domain}`, vpc.role);
+  agent.values.set(`${base}.2.1.1.10.${vpc.domain}`, vpc.priority ?? 32667);
+  if (vpc.peerAddress) agent.values.set(`${base}.1.1.1.3.${vpc.domain}`, inetBytes(vpc.peerAddress));
+  if (vpc.peerLink) agent.values.set(`${base}.4.1.1.2.${vpc.domain}`, vpc.peerLink);
+  (vpc.shared ?? []).forEach((ifIndex, i) => agent.values.set(`${base}.4.2.1.3.${vpc.domain}.${20 + i}`, ifIndex));
   return agent;
 }

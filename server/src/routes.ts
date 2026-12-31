@@ -1264,7 +1264,7 @@ function neighborsWithNames(ctx: AppContext, detail: ReturnType<AppContext["devi
   return neighborsOf(detail).map((item) => ({ ...item, identified: (item.knownDeviceId === null && hosts?.at(detail.device.networkId, item.remoteIp)) || null }));
 }
 
-/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, redundancy, and links. */
+/** The tables of a device's page: interfaces, VLANs, neighbors, routing peers, redundancy, spanning tree, and links. */
 function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext["devices"]["detail"]>) {
   return {
     interfaces: detail.interfaces.map(publicInterface),
@@ -1285,6 +1285,7 @@ function deviceTables(ctx: AppContext, id: number, detail: ReturnType<AppContext
       knownDeviceId: item.known_device_id,
     })),
     redundancy: ctx.devices.redundancy(id),
+    spanningTree: ctx.devices.spanningTree(id),
     links: ctx.devices.linksOf(id),
   };
 }

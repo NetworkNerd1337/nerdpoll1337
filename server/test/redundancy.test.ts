@@ -144,14 +144,14 @@ describe("a network with redundant gateways and firewalls", () => {
     const b = setHsrp(gateway("gw-b.example.com", B!, "198.51.100.3"), { ifIndex: 10, group: 10, address: "198.51.100.1", state: 5, active: "198.51.100.2", standby: "198.51.100.3" });
     const { admin, networkId, scan, ids, of, changes } = await setup({ [A!]: a, [B!]: b });
     expect(await of(A!)).toEqual([
-      { kind: "hsrp", interface: "Vlan10", group: 10, addresses: ["198.51.100.1"], role: "active", state: "Active", priority: 110, unit: "", mode: "", members: [{ deviceId: ids.get(B!), name: "gw-b.example.com", interface: "Vlan10", role: "standby", state: "Standby" }], others: [] },
+      { kind: "hsrp", interface: "Vlan10", group: 10, addresses: ["198.51.100.1"], role: "active", state: "Active", priority: 110, unit: "", mode: "", ports: [], members: [{ deviceId: ids.get(B!), name: "gw-b.example.com", interface: "Vlan10", role: "standby", state: "Standby" }], others: [] },
     ]);
     const topology = (await admin.get(`/api/networks/${networkId}/topology`)).body;
     expect(topology.devices.map((item: { name: string; redundancy: string }) => [item.name, item.redundancy])).toEqual([["gw-a.example.com", "HSRP active"], ["gw-b.example.com", "HSRP standby"]]);
     expect(topology.redundancyGroups).toHaveLength(1);
     expect(topology.redundancyGroups[0].members).toHaveLength(2);
     const csv = await admin.get(`/api/devices/${ids.get(A!)}/export.csv?table=redundancy`);
-    expect(csv.text.split("\r\n")[1]).toBe("hsrp,Vlan10,10,198.51.100.1,active,Active,110,,,gw-b.example.com");
+    expect(csv.text.split("\r\n")[1]).toBe("hsrp,Vlan10,10,198.51.100.1,active,Active,110,,,gw-b.example.com,");
     // NerdGram's schema has no field for it: the platform line says it.
     const { buildNetworkJson } = await import("../src/consumers/networkJson.js");
     expect(buildNetworkJson(test!.ctx.devices.forNetwork(networkId)).devices.map((item) => item.platform)).toEqual(["Cisco IOS, HSRP active", "Cisco IOS, HSRP standby"]);

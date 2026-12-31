@@ -38,7 +38,7 @@ export function byPort(a: FdbEntry, b: FdbEntry): number {
 /** The most IP addresses kept for one MAC: a host can have a few, but a MAC with many is a router or a proxy. */
 export const IPS_PER_MAC = 4;
 
-/** MAC → its IP addresses, from ARP tables. The addresses are in numeric order, at most IPS_PER_MAC. */
+/** MAC → its IP addresses, from ARP and IPv6 neighbor tables. IPv4 first, each in numeric order, at most IPS_PER_MAC. */
 export function addressesByMac(tables: ArpEntry[][]): Map<string, string[]> {
   const found = new ArpAddresses();
   for (const table of tables) found.add(table);
@@ -88,5 +88,6 @@ export class ArpAddresses {
 }
 
 function numeric(ips: string[]): string[] {
-  return ips.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  // IPv4 first (#299): a host's many temporary IPv6 addresses do not push it out.
+  return ips.sort((a, b) => Number(a.includes(":")) - Number(b.includes(":")) || a.localeCompare(b, "en", { numeric: true }));
 }

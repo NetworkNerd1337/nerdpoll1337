@@ -1,8 +1,9 @@
-// The lab's devices for #294 to #297: a pair of gateways that share an HSRP
+// The lab's devices for #294 to #301: a pair of gateways that share an HSRP
 // address and speak EIGRP and IS-IS, a FortiGate pair, two wireless
-// controllers, and three Cisco products that are neither switch nor router.
+// controllers, three Cisco products that are neither switch nor router, and a
+// vPC pair with an access switch that spanning tree blocks to one of them.
 // Documentation addresses and made-up serial numbers only.
-import { setAccessPoints, setBgpPeer3, setCiscoVrfs, setEigrp, setFortiHa, setHsrp, setIsis } from "./depthMibs.js";
+import { setAccessPoints, setAddressTable, setBgpPeer3, setCiscoVrfs, setEigrp, setFortiHa, setHsrp, setIsis, setSpanningTree, setVpc } from "./depthMibs.js";
 import { syntheticDevice, type FakeAgent } from "./helpers.js";
 
 export type DepthState = {
@@ -10,12 +11,14 @@ export type DepthState = {
   failover: boolean;
   /** ap-attic has left the Cisco controller, and the gateways' EIGRP adjacency is down. */
   gone: boolean;
+  /** The other vPC switch is the primary and the root, and the access switch blocks its other uplink. */
+  switched: boolean;
 };
 
 const SUBNET = "255.255.255.224";
 const CISCO = "1.3.6.1.4.1.9";
 
-export function depthDevices(community: string, state: DepthState = { failover: false, gone: false }): Record<string, FakeAgent> {
+export function depthDevices(community: string, state: DepthState = { failover: false, gone: false, switched: false }): Record<string, FakeAgent> {
   type Spec = Parameters<typeof syntheticDevice>[0];
   const agents: Record<string, FakeAgent> = {};
   const add = (last: number, name: string, port: string, spec: Omit<Spec, "sysName" | "community">) => {
@@ -76,5 +79,50 @@ export function depthDevices(community: string, state: DepthState = { failover: 
   add(73, "dp-ftd1", "Management0/0", { sysObjectId: `${CISCO}.1.2406`, sysDescr: "Cisco Firepower Threat Defense, Version 7.4.1.1 (Build 12), ASA Version 9.20(2)201", interfaces: [] });
   add(74, "dp-mds1", "mgmt0", { sysObjectId: `${CISCO}.12.3.1.3.375`, sysDescr: "Cisco SAN-OS(tm) m9100, Software (m9100-s2ek9-mz), Version 3.3(2), RELEASE SOFTWARE", interfaces: [] });
   add(75, "dp-ise1", "GigabitEthernet0", { sysObjectId: `${CISCO}.1.2139`, sysDescr: "", interfaces: [] });
+
+  const NXOS = "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(10), RELEASE SOFTWARE";
+  const bridge = (n: number) => `02:00:5e:00:76:0${n}`;
+  const lead = state.switched ? 2 : 1;
+  for (const n of [1, 2]) {
+    const other = 3 - n;
+    const agent = add(75 + n, `dp-nx${n}`, "mgmt0", {
+      sysObjectId: `${CISCO}.12.3.1.3.1812`,
+      sysDescr: NXOS,
+      model: "N9K-C93180YC-FX",
+      serial: `LAB0000P03${n}`,
+      interfaces: [
+        { ifIndex: 1, name: "Ethernet1/1" },
+        { ifIndex: 53, name: "Ethernet1/53" },
+        { ifIndex: 54, name: "Ethernet1/54" },
+        { ifIndex: 110, name: "port-channel10", type: 161 },
+        { ifIndex: 120, name: "port-channel20", type: 161 },
+        { ifIndex: 210, name: "Vlan210", ipv6: `2001:db8:76::${n}/64` },
+      ],
+      bundles: [{ ifIndex: 110, members: [53, 54] }],
+      cdp: [
+        ...[53, 54].map((port) => ({ ifIndex: port, remoteName: `dp-nx${other}.example.com(LAB0000P03${other})`, remotePort: `Ethernet1/${port}`, remoteIp: `203.0.113.${75 + other}`, platform: "N9K-C93180YC-FX" })),
+        { ifIndex: 1, remoteName: "dp-acc1.example.com", remotePort: `GigabitEthernet1/0/${n}`, remoteIp: "203.0.113.78", platform: "cisco C9300-24T" },
+      ],
+    });
+    setVpc(agent, { domain: 10, role: n === lead ? (n === 1 ? 2 : 3) : n === 1 ? 1 : 4, peerAddress: `203.0.113.${75 + other}`, peerLink: 110, shared: [120] });
+    setSpanningTree(agent, { bridge: bridge(n), root: bridge(lead), priority: 4097, ...(n === lead ? {} : { cost: 1, rootPort: 110 }), ports: [{ ifIndex: 110 }, { ifIndex: 1 }] });
+    // A host with only an IPv6 address, which the ARP table cannot name.
+    if (n === 1) setAddressTable(agent, "standard", [{ ifIndex: 210, ip: "2001:db8:76::50", mac: "02:00:5e:00:76:50" }]);
+  }
+  const access = add(78, "dp-acc1", "Vlan1", {
+    sysObjectId: `${CISCO}.1.2494`,
+    sysDescr: "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a, RELEASE SOFTWARE (fc3)",
+    model: "C9300-24T",
+    serial: "LAB0000P033",
+    interfaces: [
+      { ifIndex: 1, name: "GigabitEthernet1/0/1" },
+      { ifIndex: 2, name: "GigabitEthernet1/0/2" },
+      { ifIndex: 5, name: "GigabitEthernet1/0/5" },
+    ],
+    vlans: { mib: "cisco", list: [{ id: 210, name: "STAFF" }], ports: [{ ifIndex: 5, access: 210 }] },
+    fdb: { mib: "cisco", entries: [{ ifIndex: 5, mac: "02:00:5e:00:76:50", vlan: 210 }] },
+    cdp: [1, 2].map((n) => ({ ifIndex: n, remoteName: `dp-nx${n}.example.com`, remotePort: "Ethernet1/1", remoteIp: `203.0.113.${75 + n}`, platform: "N9K-C93180YC-FX" })),
+  });
+  setSpanningTree(access, { bridge: bridge(3), root: bridge(lead), priority: 4097, cost: 4, rootPort: lead, ports: [{ ifIndex: 1, state: lead === 1 ? 5 : 2 }, { ifIndex: 2, state: lead === 1 ? 2 : 5 }, { ifIndex: 5 }] });
   return agents;
 }

@@ -58,6 +58,7 @@ Administrators set up credentials and networks. Everyone can browse the results.
   - [Hardware](#hardware)
   - [Access points](#access-points)
   - [Redundancy](#redundancy)
+  - [Spanning tree](#spanning-tree)
   - [Links](#links)
   - [Port-channels](#port-channels)
   - [VRFs](#vrfs)
@@ -88,9 +89,10 @@ NerdPoll only reads. Give it accounts that can only read.
 | VRFs | MPLS-L3VPN-STD-MIB. On Cisco, also CISCO-VRF-MIB, or the older MPLS-VPN-MIB (`1.3.6.1.3.118`). |
 | VLANs | BRIDGE-MIB and Q-BRIDGE-MIB. On Cisco Catalyst, also CISCO-VTP-MIB and CISCO-VLAN-MEMBERSHIP-MIB. |
 | Model, version, and serial number of devices that keep them elsewhere: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) | Your vendor's MIB, listed there |
-| **ARP** (optional), to find a neighbor that reports no management address by its MAC | IP-MIB `ipNetToMediaTable` |
+| **ARP and IPv6 neighbors** (optional), to find a neighbor that reports no management address by its MAC, and the addresses of [endpoints](#endpoints) | IP-MIB `ipNetToMediaTable` and `ipNetToPhysicalTable`. On older Cisco IOS, also CISCO-IETF-IP-MIB. |
+| [Spanning tree](#spanning-tree) | BRIDGE-MIB |
 | Access points, on a wireless controller: see [Access points](#access-points) | Your controller's MIB, listed there |
-| Gateways that share an address, and firewall pairs: see [Redundancy](#redundancy) | CISCO-HSRP-MIB (on Cisco), VRRP-MIB, and VRRPV3-MIB. On a firewall, your vendor's MIB, listed there. |
+| Gateways that share an address, firewall pairs, and vPC pairs: see [Redundancy](#redundancy) | CISCO-HSRP-MIB (on Cisco), VRRP-MIB, and VRRPV3-MIB. On a firewall, your vendor's MIB, listed there. For vPC pairs, CISCO-VPC-MIB. |
 | **OSPF and BGP** (optional), for routing neighbors and routed links | OSPF-MIB and BGP4-MIB |
 | **EIGRP and IS-IS** (optional), for the same | CISCO-EIGRP-MIB and ISIS-MIB. On Cisco, also CISCO-IETF-ISIS-MIB. |
 | OSPFv3 and IPv6 BGP sessions: see [IPv6 routing peers](#ipv6-routing-peers) | OSPFV3-MIB and your vendor's BGP MIB: CISCO-BGP4-MIB, BGP4-V2-MIB-JUNIPER, or ARISTA-BGP4V2-MIB |
@@ -435,7 +437,7 @@ It also names the neighbors it did not follow because they are outside the crawl
 
 Some devices advertise a neighbor's name and MAC address over CDP or LLDP but no management address, so there is nothing to crawl to. With the crawl on, NerdPoll looks the neighbor up:
 
-1. In the polling device's ARP table, where the neighbor's chassis MAC (from LLDP) gives an address. Over SNMP the table is IP-MIB `ipNetToMediaTable`. Over SSH alone, it is the output of the platform's ARP command. NerdPoll reads no ARP table over gNMI.
+1. In the polling device's ARP table, where the neighbor's chassis MAC (from LLDP) gives an address. Over SNMP the tables are IP-MIB `ipNetToMediaTable` and, for IPv6 neighbors, `ipNetToPhysicalTable`. An IPv4 address is preferred. Over SSH alone, it is the output of the platform's ARP command. NerdPoll reads no ARP table over gNMI.
 2. Otherwise in DNS, by the name the neighbor advertised. Lookups use the NerdPoll machine's resolver (in Docker, the container's).
 
 The log says which worked, or that neither did. For example: `198.51.100.65: LLDP neighbor wan-sw1.example.com reports no management address; its MAC 02:00:00:00:51:01 is 198.51.100.81 in the ARP table.`
@@ -608,7 +610,7 @@ Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not ru
 - Ports that see every MAC behind them: a port with a CDP or LLDP neighbor, a trunk, a port-channel, and a member of a port-channel.
 - The switch's own interface MACs.
 
-**IP addresses.** The scan reads the ARP table of every device that answers SNMP. Each endpoint gets the addresses those tables have for its MAC: at most 4, in numeric order. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
+**IP addresses.** The scan reads the ARP table and the IPv6 neighbor table of every device that answers SNMP. Each endpoint gets the addresses those tables have for its MAC: at most 4, IPv4 first, each in numeric order. Link-local IPv6 addresses are left out. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
 
 ### Where to see endpoints
 
@@ -700,7 +702,8 @@ Every scan, of a network of devices or of a cloud account, compares the network 
 | Interfaces | Added, removed, up or down (operational status), and their IPv4 and IPv6 addresses. |
 | Links | Gained and lost, as NerdGram would draw them: CDP, LLDP, routing, subnet, port-channel, and cloud links. Hybrid links to a device in another network are counted apart. |
 | Routing peers | OSPF, BGP, EIGRP, and IS-IS, in any VRF: up, down, and no longer reported. |
-| Redundancy | A device that became active or standby in a gateway group or a firewall pair. See [Redundancy](#redundancy). |
+| Redundancy | A device that became active or standby in a gateway group or a firewall pair, or primary or secondary in an MLAG pair. See [Redundancy](#redundancy). |
+| Spanning tree | Another root, and a port that started or stopped blocking. See [Spanning tree](#spanning-tree). |
 | Configuration | A new [configuration backup](#configuration-backups), with how many lines were added and removed. |
 | Cryptography | From [crypto scans](crypto.md#what-changed): an endpoint new or gone, and a certificate changed. |
 | Plans | From the checks against NerdGram's [cable maps](nerdgram.md#cabling-checked-against-neighbors) and [IP and VLAN plans](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use): a difference found, and a difference cleared. |
@@ -807,14 +810,15 @@ For each device that answers SNMP:
 | IPv4 addresses and prefixes | IP-MIB `ipAddrTable` |
 | IPv6 addresses and prefixes | IP-MIB `ipAddressTable` (loopback and link-local addresses are left out) |
 | Neighbors | LLDP-MIB and CISCO-CDP-MIB, with IPv4 or IPv6 management addresses, plus SSH when the network asks for it |
-| ARP table, when the crawl or endpoint collection is on | IP-MIB `ipNetToMediaTable` |
+| ARP table and IPv6 neighbors, when the crawl or endpoint collection is on | IP-MIB `ipNetToMediaTable`, and `ipNetToPhysicalTable` or on Cisco `cInetNetToMediaTable` |
 | Forwarding table, when endpoint collection is on | Q-BRIDGE-MIB `dot1qTpFdbTable`, else BRIDGE-MIB `dot1dTpFdbTable`, through `dot1dBasePortIfIndex`. See [Endpoints](#endpoints). |
 | OSPF neighbors | OSPF-MIB `ospfNbrTable`, and OSPFV3-MIB (RFC 5643) `ospfv3NbrTable` for OSPFv3 (the default routing table only) |
 | BGP peers and the local AS | BGP4-MIB `bgpPeerTable` and `bgpLocalAs`, and the vendor's table for IPv6 sessions: see [IPv6 routing peers](#ipv6-routing-peers) (the default routing table only). On Cisco, also CISCO-BGP4-MIB `cbgpPeer3Table`, for sessions in every VRF |
 | EIGRP neighbors, on Cisco | CISCO-EIGRP-MIB `cEigrpPeerTable`, with the VRF of each |
 | IS-IS neighbors | ISIS-MIB (RFC 4444) `isisISAdjTable`, else CISCO-IETF-ISIS-MIB on Cisco |
 | The access points of a wireless controller | The controller's own MIB: see [Access points](#access-points) |
-| Gateway groups and firewall pairs | See [Redundancy](#redundancy) |
+| Gateway groups, firewall pairs, and vPC pairs | See [Redundancy](#redundancy) |
+| The root of the spanning tree, and blocked ports | BRIDGE-MIB `dot1dStp`: see [Spanning tree](#spanning-tree) |
 | The device's own router IDs | OSPF-MIB `ospfRouterId`, OSPFV3-MIB `ospfv3RouterId`, BGP4-MIB `bgpIdentifier`, and the local identifier in the Cisco and Arista BGP tables |
 | Model and serial number | ENTITY-MIB: the chassis' `entPhysicalModelName` and `entPhysicalSerialNum`. When they are empty, the vendor's own MIB: see [Facts from the vendor's MIB](#facts-from-the-vendors-mib) |
 | Hardware | ENTITY-MIB `entPhysicalTable`: see [Hardware](#hardware) |
@@ -896,11 +900,19 @@ NerdPoll reads which device of a group carries the traffic: the active one, or t
 | Check Point ClusterXL | CHECKPOINT-MIB `ha` (`1.3.6.1.4.1.2620.1.5`) | No, but it lists the shared addresses |
 | Sophos Firewall | SFOS-FIREWALL-MIB (`1.3.6.1.4.1.2604.5.1.4`) | Yes, by serial number |
 
+**Switches that act as one** (MLAG), so that a port-channel can end on both:
+
+| Switch | What is read |
+| --- | --- |
+| Cisco Nexus (vPC) | CISCO-VPC-MIB (`1.3.6.1.4.1.9.9.807`): the domain, the role, the peer link, and the port-channels both switches share |
+
+Both switches of such a pair forward, so neither is active or standby. NerdPoll keeps which is the *primary* now: the one that keeps its ports up when the two lose each other. The peer is the switch CDP or LLDP sees on the peer link, or the device that has the address the pair keeps alive to. The same domain number alone makes no pair.
+
 **Who is in a group.** Gateways are in one group when they have the same protocol, group number, and shared address. Firewalls are a pair when one names the other by serial number, or when the shared addresses or the units and host name say so. When none of that tells NerdPoll which device the peer is, the page says so instead of guessing.
 
 **Active and standby.** HSRP's *Active*, VRRP's *Master*, and a FortiGate's *Primary* are all `active`. The page also has the vendor's own word where it differs. In an active-active cluster, every member is active.
 
-**A failover** is one [change](#change-history) for each device, such as `HSRP group 10 on Vlan10 (192.0.2.1): standby → active`, and the [webhook event](webhooks.md#events) `redundancy.changed`. NerdPoll sees it at the next scan, not when it happens.
+**A failover** is one [change](#change-history) for each device, such as `HSRP group 10 on Vlan10 (192.0.2.1): standby → active`, and the [webhook event](webhooks.md#events) `redundancy.changed`. In an MLAG pair it is `MLAG domain 10: secondary → primary`. NerdPoll sees it at the next scan, not when it happens.
 
 **Where it goes:**
 
@@ -910,6 +922,24 @@ NerdPoll reads which device of a group carries the traffic: the active one, or t
 - An address that a group shares is not listed as a [duplicate address](features.md#duplicate-addresses).
 
 When a device does not answer for a protocol, what was read before stays.
+
+### Spanning tree
+
+Spanning tree blocks links between switches so that no loop forms. NerdPoll reads BRIDGE-MIB `dot1dStp` (`1.3.6.1.2.1.17.2`) and keeps, for each switch:
+
+- the root of the tree, with its bridge address and priority. It has a name when one device in the network has that address;
+- the port toward the root, and the cost of the way there;
+- the ports that are up and do not forward.
+
+**One tree.** BRIDGE-MIB has a single tree. On a Cisco switch that runs a tree for each VLAN, it is the tree of VLAN 1, and a port that does not carry VLAN 1 is not in it. With MST it is the common tree.
+
+**Where it goes:**
+
+- The **Spanning tree** card on the device page, and its **Links**.
+- The [Map](features.md#map), with a cross at the end that blocks a link.
+- The topology document's `spanningTree`, and `blocked` on its links.
+
+A switch that runs no spanning tree says nothing about it.
 
 ### Links
 

@@ -3,6 +3,7 @@ import { addressesOf, deriveLinks } from "../devices/links.js";
 import type { AccessPointSnapshot } from "../discovery/accessPoints.js";
 import { publicAccessPoint } from "../devices/accessPoints.js";
 import { redundancyGroups, redundancyTexts, type RedundancyGroup } from "../devices/redundancy.js";
+import { spanningTrees, type DeviceSpanningTree } from "../devices/spanningTree.js";
 import { modelOf, publicComponent, withoutStale, type DeviceStore, type NetworkData, type PublicComponent } from "../devices/store.js";
 import { storedSwitchport } from "../discovery/vlans.js";
 import type { NetworkRow } from "../networks/store.js";
@@ -83,6 +84,8 @@ export type TopologyLink = {
   a: { deviceId: number; interface: string };
   b: { deviceId: number | null; interface: string; external: TopologyExternal | null };
   members: { a: string; b: string }[];
+  /** The ends whose switch blocks the link by spanning tree (#300): "a", "b", or both. Added in schema version 1. */
+  blocked: ("a" | "b")[];
 };
 
 export type TopologyPeer = {
@@ -119,8 +122,10 @@ export type Topology = {
   vlans: { deviceId: number; id: number; name: string }[];
   /** Each device's hardware (#132). Added in schema version 1: a reader that does not know it ignores it. */
   components: TopologyComponent[];
-  /** Gateway groups and firewall pairs (#296): who is in each, and who carries the traffic. Added in schema version 1. */
+  /** Gateway groups, firewall pairs (#296), and MLAG pairs (#301): who is in each, and who carries the traffic. Added in schema version 1. */
   redundancyGroups: RedundancyGroup[];
+  /** Each switch's root bridge, and its ports that do not forward (#300). Added in schema version 1. */
+  spanningTree: (DeviceSpanningTree & { deviceId: number })[];
   /** The access points each wireless controller manages (#295); deviceId is the controller. Added in schema version 1. */
   accessPoints: (AccessPointSnapshot & { deviceId: number })[];
   /** Only with endpoints=true. */
@@ -156,6 +161,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
         external: end ? { name: end.label, platform: end.platform, role: end.role, address: end.ip, deviceId: end.deviceId ?? null, ...(identified ? { identified } : {}) } : null,
       },
       members: (link.members ?? []).map((pair) => ({ a: pair.a, b: pair.b })),
+      blocked: link.blocked ?? [],
     };
   });
 
@@ -170,6 +176,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
       a: { deviceId: host.deviceId, interface: host.interface },
       b: { deviceId: null, interface: "", external: { name: "", platform: "", role: "", address: host.address, deviceId: null, identified: host.identified } },
       members: [],
+      blocked: [],
     });
   }
 
@@ -253,6 +260,7 @@ export function buildTopology(devices: DeviceStore, networks: NetworkRow[], opti
     vlans: (data.vlans ?? []).map((row) => ({ deviceId: row.device_id, id: row.vlan_id, name: row.name })),
     components: devices.componentsOf(data.devices.map((row) => row.id)).map((row) => ({ deviceId: row.device_id, ...publicComponent(row) })),
     redundancyGroups: redundancyGroups(data),
+    spanningTree: [...spanningTrees(data.devices, data.spanningTree)].map(([deviceId, tree]) => ({ deviceId, ...tree })),
     accessPoints: (data.accessPoints ?? []).map((row) => ({ deviceId: row.device_id, ...publicAccessPoint(row) })),
     leftOutStale: left,
   };

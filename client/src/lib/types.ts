@@ -419,9 +419,9 @@ export type DeviceNeighbor = {
 export type AccessPoint = { mac: string; ethernetMac: string; name: string; model: string; serial: string; ip: string; osVersion: string; location: string; status: "up" | "down" | "" };
 
 type RedundancyRole = "active" | "standby" | "";
-/** A device's place in a gateway group or a firewall pair (#296). others: members NerdPoll does not poll, as far as this one names them. */
+/** A device's place in a gateway group, a firewall pair (#296), or an MLAG pair (#301). others: members NerdPoll does not poll, as far as this one names them. */
 export type DeviceRedundancy = {
-  kind: "hsrp" | "vrrp" | "ha";
+  kind: "hsrp" | "vrrp" | "ha" | "mlag";
   interface: string;
   group: number | null;
   addresses: string[];
@@ -432,6 +432,18 @@ export type DeviceRedundancy = {
   mode: string;
   members: { deviceId: number; name: string; interface: string; role: RedundancyRole; state: string }[];
   others: { name: string; serial: string; address: string; state: string }[];
+  /** The port-channels an MLAG pair shares. */
+  ports: string[];
+};
+
+/** A switch's place in its spanning tree (#300). root.deviceId is null when no device of the network has the root's bridge address. */
+export type DeviceSpanningTree = {
+  bridgeMac: string;
+  isRoot: boolean;
+  root: { mac: string; priority: number; deviceId: number | null; name: string };
+  rootCost: number | null;
+  rootPort: string;
+  blocked: { interface: string; state: "blocking" | "broken" }[];
 };
 
 export type RoutingPeer = {
@@ -461,6 +473,8 @@ export type DeviceLink = {
   remoteInterface: string;
   /** For a port-channel link: the member ports at each end. */
   members: { localInterface: string; remoteInterface: string }[];
+  /** The ends where spanning tree does not forward (#300). */
+  blocked: ("local" | "remote")[];
 };
 
 export type Mib = {
@@ -1125,6 +1139,7 @@ export type ChangeKind =
   | "peer_up"
   | "peer_down"
   | "redundancy_changed"
+  | "spanning_tree_changed"
   | "crypto_endpoint_new"
   | "crypto_endpoint_gone"
   | "crypto_certificate_changed"

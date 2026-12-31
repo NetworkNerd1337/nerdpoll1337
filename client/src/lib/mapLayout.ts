@@ -36,7 +36,7 @@ export type MapNode = {
   identifiedBy: string;
   /** The address of a neighbor or host NerdPoll does not poll, when known. */
   address: string;
-  /** What it does in its gateway groups and firewall pair (#296), such as "HA active". "" for none. */
+  /** What it does in its gateway groups, firewall pair, and MLAG pair (#296), such as "HA active". "" for none. */
   redundancy: string;
 };
 
@@ -51,6 +51,8 @@ export type MapLink = {
   label: string;
   /** Member ports of a port-channel drawn as this one line. */
   members: number;
+  /** The ends whose switch blocks the line by spanning tree (#300). */
+  blocked: ("a" | "b")[];
 };
 
 export type MapModel = { nodes: MapNode[]; links: MapLink[]; leftOutStale: number };
@@ -66,6 +68,7 @@ export type MapTopology = {
     a: { deviceId: number; interface: string };
     b: { deviceId: number | null; interface: string; external: { name: string; platform: string; role: string; address: string; deviceId: number | null; identified?: { name: string; role: string; by: string } } | null };
     members: { a: string; b: string }[];
+    blocked?: ("a" | "b")[];
   }[];
   leftOutStale: number;
 };
@@ -171,6 +174,7 @@ export function mapModel(topology: MapTopology, site = ""): MapModel {
       inferred: link.inferred,
       label: link.label,
       members: link.members.length,
+      blocked: link.blocked ?? [],
     });
   });
   return { nodes: [...nodes.values()], links, leftOutStale: topology.leftOutStale };
@@ -431,7 +435,13 @@ export function linkText(link: MapLink, names: Map<string, string>): string {
   const end = (id: string, port: string) => `${names.get(id) ?? id}${port ? ` ${port}` : ""}`;
   const how = `${KIND_TEXT[link.kind] ?? link.kind}${link.inferred ? ", inferred" : ""}`;
   const members = link.members ? `, port-channel of ${link.members}` : "";
-  return `${end(link.a, link.aInterface)} to ${end(link.b, link.bInterface)} (${how}${members})${link.label ? `: ${link.label}` : ""}`;
+  return `${end(link.a, link.aInterface)} to ${end(link.b, link.bInterface)} (${how}${members})${link.label ? `: ${link.label}` : ""}${blockedText(link, names)}`;
+}
+
+/** Where spanning tree blocks a line (#300): `, blocked by spanning tree at dist2 Gi0/1`. */
+export function blockedText(link: MapLink, names: Map<string, string>): string {
+  if (link.blocked.length === 0) return "";
+  return `, blocked by spanning tree at ${link.blocked.map((end) => (end === "a" ? `${names.get(link.a) ?? link.a} ${link.aInterface}` : `${names.get(link.b) ?? link.b} ${link.bInterface}`)).join(" and ")}`;
 }
 
 export const KIND_TEXT: Record<string, string> = {

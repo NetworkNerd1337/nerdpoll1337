@@ -2757,6 +2757,13 @@ svg.map text {
   stroke-width: 5;
 }
 
+.map-link-cross {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
 .map-link:hover .map-link-line {
   stroke: var(--accent);
 }
@@ -2932,6 +2939,11 @@ svg.map text {
 
 .map-line-bundle {
   border-top-width: 5px;
+}
+
+.map-key-cross {
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .map-table-head {

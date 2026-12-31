@@ -110,6 +110,7 @@ describe("topology export", () => {
         label: "LAG, 2 members",
         a: { deviceId: ids["leaf1.example.com"], interface: "Port-Channel2000" },
         b: { deviceId: ids["leaf2.example.com"], interface: "Port-Channel2000", external: null },
+        blocked: [],
         members: [
           { a: "Ethernet47", b: "Ethernet47" },
           { a: "Ethernet48", b: "Ethernet48" },

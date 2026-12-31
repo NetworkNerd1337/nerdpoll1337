@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { GuideLink } from "../components/DocsButton";
 import { Banner, Dash, DownloadIcon, Empty, ExportLink, PageHead, Pager, StatusPill } from "../components/ui";
 import { get, query } from "../lib/api";
-import { KIND_TEXT, MAP_LIMIT, bends, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
+import { KIND_TEXT, MAP_LIMIT, bends, blockedText, layout, linkText, mapModel, type MapIcon, type MapLink, type MapNode, type MapTopology } from "../lib/mapLayout";
 import {
   MARK_BADGE,
   OVERLAYS,
@@ -617,13 +617,16 @@ function Drawing({
               return (
                 <g
                   key={link.id}
-                  className={`map-link${link.inferred ? " map-link-inferred" : ""}${link.members ? " map-link-bundle" : ""}${mark ? ` ov-link-${mark}` : ""}`}
+                  className={`map-link${link.inferred ? " map-link-inferred" : ""}${link.members ? " map-link-bundle" : ""}${link.blocked.length ? " map-link-blocked" : ""}${mark ? ` ov-link-${mark}` : ""}`}
                   data-kind={link.kind}
                   data-overlay={mark}
                 >
                   <title>{mark === "lost" ? `Lost: ${link.label}` : `${linkText(link, names)}${mark === "gained" ? " (gained)" : mark === "differs" ? `. Cabling differs: ${marks.linkNotes.get(link.id) ?? ""}` : ""}`}</title>
                   <path className="map-link-hit" d={d} />
                   <path className="map-link-line" d={d} />
+                  {link.blocked.map((end) => (
+                    <path key={end} className="map-link-cross" d={cross(end === "a" ? a : b, end === "a" ? b : a, end === "a" ? (bent.get(link.id) ?? 0) : -(bent.get(link.id) ?? 0))} />
+                  ))}
                 </g>
               );
             })}
@@ -706,7 +709,7 @@ function Drawing({
         </svg>
       </div>
       {on ? <OverlayLegend kind={kind} /> : null}
-      <Legend ai={model.nodes.some(namedByAi)} named={model.nodes.some((node) => node.identified && !namedByAi(node))} />
+      <Legend ai={model.nodes.some(namedByAi)} named={model.nodes.some((node) => node.identified && !namedByAi(node))} blocked={model.links.some((link) => link.blocked.length > 0)} />
     </>
   );
 }
@@ -738,8 +741,8 @@ function OverlayLegend({ kind }: { kind: OverlayKind }) {
 /** An identified host whose name a model suggested, not one a person gave or took from an IP plan. */
 const namedByAi = (node: MapNode) => node.identifiedBy === "identified by AI";
 
-/** The marks and the line of identified hosts are there when the map draws one. */
-function Legend({ ai, named }: { ai: boolean; named: boolean }) {
+/** The marks and the line of identified hosts, and the cross of a blocked link, are there when the map draws one. */
+function Legend({ ai, named, blocked }: { ai: boolean; named: boolean; blocked: boolean }) {
   const identified = ai || named;
   return (
     <ul className="map-legend small" aria-label="Legend">
@@ -783,6 +786,14 @@ function Legend({ ai, named }: { ai: boolean; named: boolean }) {
       <li>
         <span className="map-line map-line-bundle" aria-hidden="true" /> Port-channel
       </li>
+      {blocked ? (
+        <li>
+          <span className="map-key-cross" aria-hidden="true">
+            ×
+          </span>{" "}
+          Blocked by spanning tree, at the end with the cross
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -802,6 +813,7 @@ function IdentifiedHost({ node }: { node: MapNode }) {
 function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: MapLink[] }; marks: Overlaid | null; kind: OverlayKind }) {
   const all = useMemo(() => [...model.nodes, ...(marks?.ghosts ?? [])], [model.nodes, marks]);
   const names = new Map(all.map((node) => [node.id, node]));
+  const texts = new Map(all.map((node) => [node.id, node.name]));
   const nodes = useMemo(() => [...all].sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const links = useMemo(() => [...model.links, ...(marks?.lostLinks ?? [])], [model.links, marks]);
   const nodePages = usePaged(nodes);
@@ -877,6 +889,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                     {link.kind === "lost" ? "Lost since the window began" : (KIND_TEXT[link.kind] ?? link.kind)}
                     {link.members ? `, port-channel of ${link.members}` : ""}
                     {link.label ? <span className="muted">{`: ${link.label}`}</span> : null}
+                    {link.blocked.length ? <span className="muted">{blockedText(link, texts)}</span> : null}
                   </td>
                   <td>{marks?.links.get(link.id) === "lost" ? "Dotted (lost)" : link.inferred ? "Dashed (inferred)" : "Solid"}</td>
                   {kind === "changes" && marks ? <td>{LINK_MARK_TEXT[marks.links.get(link.id) ?? "unchanged"]}</td> : null}
@@ -977,6 +990,27 @@ function path(a: { x: number; y: number }, b: { x: number; y: number }, bend: nu
   return `M${a.x} ${a.y}Q${round(cx)} ${round(cy)} ${b.x} ${b.y}`;
 }
 
+/** How far from a device, along its link, the cross of a blocked end is drawn. */
+const CROSS_AT = 44;
+/** A device's name and note are drawn over its lines: this far below it, and this far to each side. */
+const NAME_BELOW = 64;
+const NAME_BESIDE = 66;
+
+/** A cross on a link (path's line), near the end `from`. */
+function cross(from: { x: number; y: number }, to: { x: number; y: number }, bend: number): string {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy) || 1;
+  let t = Math.min(0.4, CROSS_AT / length);
+  // A line that leaves downwards runs under the name. The cross goes where it comes out, and stays in this end's half.
+  if (dy * t > 20 && Math.abs(dx * t) < NAME_BESIDE) t = Math.max(t, Math.min(0.48, NAME_BELOW / dy, NAME_BESIDE / Math.abs(dx)));
+  // The curve leaves its chord by 2t(1-t) of its control point's distance, which is twice the bend.
+  const off = 2 * t * (1 - t) * bend * 2;
+  const x = from.x + dx * t - (dy / length) * off;
+  const y = from.y + dy * t + (dx / length) * off;
+  return `M${round(x - 6)} ${round(y - 6)}L${round(x + 6)} ${round(y + 6)}M${round(x - 6)} ${round(y + 6)}L${round(x + 6)} ${round(y - 6)}`;
+}
+
 function toDrawing(element: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } | null {
   const matrix = element.getScreenCTM();
   if (!matrix) return null;
@@ -1004,7 +1038,7 @@ function standalone(element: SVGSVGElement, full: View, title: string, kind: Ove
   // The ring around the device a link asked for is the page's, not the drawing's.
   for (const ring of copy.querySelectorAll(".map-focus-ring")) ring.remove();
   // The legend goes under the map, in the file itself, so it travels with it.
-  const key = svgLegend(kind, full);
+  const key = svgLegend(kind, full, element.querySelector(".map-link-cross") !== null);
   const box = { ...full, h: full.h + key.height };
   copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   copy.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
@@ -1030,7 +1064,7 @@ function standalone(element: SVGSVGElement, full: View, title: string, kind: Ove
 const SVG = "http://www.w3.org/2000/svg";
 
 /** Every key the page's legends show, the overlay's first, drawn in SVG for the downloaded file. */
-function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height: number } {
+function svgLegend(kind: OverlayKind, full: View, blocked: boolean): { group: SVGGElement; height: number } {
   type Key = { label: string; badge?: string; cls: string; line?: boolean };
   const keys: Key[] = [
     ...legend(kind).map((item): Key => ({ label: item.label, cls: `ov-key-${item.mark}`, line: item.line, badge: item.mark === "pq" ? "PQ" : MARK_BADGE[item.mark as keyof typeof MARK_BADGE] })),
@@ -1042,6 +1076,7 @@ function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height:
     { label: "CDP, LLDP, or cloud link", cls: "key-link", line: true },
     { label: "Inferred: routing, shared subnet, or a host on a switch port", cls: "key-inferred", line: true },
     { label: "Port-channel", cls: "key-bundle", line: true },
+    ...(blocked ? [{ label: "Blocked by spanning tree at this end", cls: "key-blocked", badge: "×" }] : []),
   ];
   const width = 250;
   const perRow = Math.max(1, Math.floor((full.w - 24) / width));
@@ -1081,6 +1116,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .map-link-line { fill: none; stroke: #7a877f; stroke-width: 2; }
 .map-link-inferred .map-link-line { stroke-dasharray: 7 5; }
 .map-link-bundle .map-link-line { stroke-width: 5; }
+.map-link-cross { fill: none; stroke: #b43838; stroke-width: 3; stroke-linecap: round; }
 .map-icon circle, .map-icon rect, .map-icon > path:first-child { fill: #ffffff; stroke: #2f6b4f; stroke-width: 2.5; }
 .map-icon path { fill: none; stroke: #1c2420; stroke-width: 1.6; }
 .map-icon .map-dot { fill: #1c2420; stroke: none; }
@@ -1141,6 +1177,7 @@ text { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
 .key-neighbor circle { fill: #e8eeea; }
 .key-inferred line { stroke-dasharray: 7 5; }
 .key-bundle line { stroke-width: 5; }
+.key-blocked circle { fill: #b43838; stroke: none; }
 .ov-key-cabling line { stroke: #94440c; stroke-width: 4.5; stroke-dasharray: 12 4 2 4; }
 .ov-key-gained line { stroke: #2f6b4f; stroke-width: 4.5; }
 .ov-key-lost line { stroke: #b43838; stroke-width: 3; stroke-dasharray: 1 6; stroke-linecap: round; }

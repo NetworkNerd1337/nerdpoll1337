@@ -158,6 +158,7 @@ export type DeviceTables = {
     remoteName: string;
     remoteInterface: string;
     members: { localInterface: string; remoteInterface: string }[];
+    blocked: string[];
   }[];
   vlans: { id: number; name: string }[];
   endpoints: PublicEndpoint[];
@@ -204,7 +205,7 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
       };
     case "links":
       return {
-        header: ["kind", "localInterface", "remoteName", "remoteInterface", "inferred", "label", "members"],
+        header: ["kind", "localInterface", "remoteName", "remoteInterface", "inferred", "label", "members", "blocked"],
         rows: data.links.map((item) => [
           item.kind,
           item.localInterface,
@@ -213,6 +214,7 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
           item.inferred,
           item.label,
           item.members.map((pair) => `${pair.localInterface}=${pair.remoteInterface}`).join(" "),
+          item.blocked.join(" "),
         ]),
       };
     case "vlans":
@@ -242,7 +244,7 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
       };
     case "redundancy":
       return {
-        header: ["kind", "interface", "group", "addresses", "role", "state", "priority", "unit", "mode", "otherMembers"],
+        header: ["kind", "interface", "group", "addresses", "role", "state", "priority", "unit", "mode", "otherMembers", "ports"],
         rows: data.redundancy.map((item) => [
           item.kind,
           item.interface,
@@ -254,6 +256,7 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
           item.unit,
           item.mode,
           [...item.members.map((member) => member.name), ...item.others.map((other) => other.name || other.serial || other.address)].filter(Boolean).join(" "),
+          item.ports.join(" "),
         ]),
       };
     case "accessPoints":

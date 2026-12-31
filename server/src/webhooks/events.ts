@@ -169,6 +169,7 @@ export const CHANGE_WEBHOOKS: Record<ChangeKind, readonly WebhookEventName[] | n
   peer_up: ["peer.up"],
   peer_down: ["peer.down"],
   redundancy_changed: ["redundancy.changed"],
+  spanning_tree_changed: null,
   // A crypto scan sends crypto.drift for what got worse.
   crypto_endpoint_new: null,
   crypto_endpoint_gone: null,

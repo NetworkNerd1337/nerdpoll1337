@@ -292,8 +292,9 @@ const hwSw = (swapped: boolean): FakeAgent =>
   });
 agents[HARDWARE] = hwSw(false);
 
-// Access points, redundancy, EIGRP, IS-IS, VRFs, and Cisco's other products (#294 to #297): depthLab.ts. POST /lab/depth
-// {failover: true} makes the other gateway and firewall active, {gone: true} takes an access point and a neighbor away.
+// Access points, redundancy, EIGRP, IS-IS, VRFs, and Cisco's other products (#294 to #301): depthLab.ts. POST /lab/depth
+// {failover: true} makes the other gateway and firewall active, {gone: true} takes an access point and a neighbor away,
+// {switched: true} makes the other vPC switch the primary and the root of the spanning tree.
 Object.assign(agents, depthDevices(LAB_COMMUNITY));
 
 // Makers' own agents (#282 to #284): devices that sysObjectID and sysDescr alone name wrongly or not in full. Each has
@@ -924,8 +925,8 @@ const nerdgram = createServer((req, res) => {
       return;
     }
     if (req.method === "POST" && url === "/lab/depth") {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { failover?: boolean; gone?: boolean };
-      Object.assign(agents, depthDevices(LAB_COMMUNITY, { failover: body.failover === true, gone: body.gone === true }));
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { failover?: boolean; gone?: boolean; switched?: boolean };
+      Object.assign(agents, depthDevices(LAB_COMMUNITY, { failover: body.failover === true, gone: body.gone === true, switched: body.switched === true }));
       res.end(JSON.stringify({ ok: true }));
       return;
     }
