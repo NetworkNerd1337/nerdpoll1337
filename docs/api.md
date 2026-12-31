@@ -336,7 +336,7 @@ Each group or pair the device is in. See [Redundancy](discovery.md#redundancy).
 | Field | What it holds |
 | --- | --- |
 | `kind` | `hsrp`, `vrrp`, `ha` for a firewall pair, or `mlag` for two switches that act as one. |
-| `interface`, `group` | The interface and the group number. Empty and `null` for a firewall pair. For an MLAG pair, the peer link and the domain. |
+| `interface`, `group` | The interface and the group number. Empty and `null` for a firewall pair. For an MLAG pair, the peer link and the domain's number. An Arista domain has a name instead, so `group` is `null` and `mode` is `domain <name>`. |
 | `addresses` | The shared addresses. Empty when the device does not list them. |
 | `role`, `state` | `active` or `standby`, or empty when it is neither, does not say, or is in an MLAG pair. `state` is the vendor's own word: `Primary`, `Secondary`, or `No peer` in an MLAG pair. |
 | `priority` | The device's priority, or `null`. |
@@ -1194,7 +1194,7 @@ A `devices` network needs `targets` and at least one way to read a device:
 | `sshCredentialIds` | `[]` | SSH sets, tried in order. At most 20. |
 | `sshDiscovery` | `false` | [Discover devices over SSH](discovery.md#ssh-discovery). |
 | `sshMode` | `off` | [Collect neighbors over SSH](discovery.md#ssh-neighbor-collection): `off`, `fallback` (when SNMP finds none), or `always`. |
-| `collectEndpoints` | `false` | Read the switches' forwarding tables for the hosts on their access ports. Needs an SNMP credential. |
+| `collectEndpoints` | `false` | Read the switches' forwarding tables for the hosts on their access ports, over SNMP, SSH, or gNMI. |
 | `configBackups` | `false` | [Back up each device's configuration](discovery.md#configuration-backups) over SSH on every scan. Needs an SSH credential. |
 | `crawlNeighbors`, `crawlScope`, `crawlDepth` | `false`, empty, 2 | [Also poll neighbors](discovery.md#neighbor-crawl), within which addresses, and 1 to 5 hops away. |
 

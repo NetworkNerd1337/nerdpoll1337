@@ -66,18 +66,22 @@ export type DerivedLink = {
 export const SUBNET_PREFIX = { 4: { min: 29, max: 31 }, 6: { min: 112, max: 127 } } as const;
 
 const PREFIXES: [RegExp, string][] = [
-  [/^(hundredgig(abit)?e(thernet)?|hu)(?=\d)/, "hundredgige"],
-  [/^(fortygig(abit)?e(thernet)?|fo)(?=\d)/, "fortygige"],
-  [/^(twentyfivegig(abit)?e(thernet)?|twe)(?=\d)/, "twentyfivegige"],
+  // Comware abbreviates these as HGE, FGE, and WGE.
+  [/^(hundredgig(abit)?e(thernet)?|hge|hu)(?=\d)/, "hundredgige"],
+  [/^(fortygig(abit)?e(thernet)?|fge|fo)(?=\d)/, "fortygige"],
+  [/^(twenty-?fivegig(abit)?e(thernet)?|twe|wge)(?=\d)/, "twentyfivegige"],
   // VRP abbreviates GigabitEthernet as GE and XGigabitEthernet (10G) as XGE.
-  [/^(tengig(abit)?e(thernet)?|xgigabitethernet|xge|te)(?=\d)/, "tengige"],
+  [/^(ten-?gig(abit)?e(thernet)?|xgigabitethernet|xge|te)(?=\d)/, "tengige"],
   [/^(gigabitethernet|gige|gi|ge)(?=\d)/, "gige"],
   [/^(fastethernet|fa)(?=\d)/, "fastethernet"],
   [/^(ethernet|eth|et)(?=\d)/, "ethernet"],
   [/^(port-channel|portchannel|po)(?=\d)/, "port-channel"],
-  [/^(vlan|vl)(?=\d)/, "vlan"],
+  [/^(bridge-aggregation|bagg)(?=\d)/, "bridge-aggregation"],
+  [/^(route-aggregation|ragg)(?=\d)/, "route-aggregation"],
+  [/^(vlan-?interface|vlan|vl)(?=\d)/, "vlan"],
   [/^(loopback|lo)(?=\d)/, "loopback"],
   [/^(tunnel|tu)(?=\d)/, "tunnel"],
+  [/^(m-gigabitethernet|mge)(?=\d)/, "m-gige"],
   [/^(management|mgmt|ma)(?=\d)/, "mgmt"],
 ];
 

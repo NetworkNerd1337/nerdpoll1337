@@ -2,6 +2,9 @@ import { canonicalInterface } from "../devices/links.js";
 import {
   parseArp,
   parseBgpSummary,
+  parseComwareAggregation,
+  parseComwareBrief,
+  parseComwareVpnColumn,
   parseDisplayIpBrief,
   parseDisplayOspfPeer,
   parseEosPortChannel,
@@ -23,7 +26,11 @@ import {
   type VrfMember,
 } from "./cli.js";
 import {
+  parseFortiAggregates,
   parseFortiInterfaces,
+  parseFortiSettings,
+  parseFortiVlans,
+  parseFortiVrfs,
   parsePanosAggregates,
   parsePanosBgpSummary,
   parsePanosInterfaces,
@@ -31,12 +38,19 @@ import {
   parsePanosVirtualRouters,
   parseRouterOsAddresses,
   parseRouterOsBgpSessions,
+  parseRouterOsBonds,
+  parseRouterOsInterfaces,
   parseRouterOsNeighbors,
   parseRouterOsOspf,
+  parseRouterOsVlans,
+  parseRouterOsVrfs,
 } from "./cliPlatforms.js";
+import { forwardingEntries, interfaceNamed as findInterface, parseApSummary, parseEosMlag, parseIpv6Neighbors, parseJunosMacTable, parseMacTable, parseRouterOsHosts, refused, type MacRow } from "./cliTables.js";
 import { interfaceFacing, type DeviceSnapshot, type InterfaceSnapshot, type NeighborSnapshot, type RoutingPeerSnapshot } from "./collect.js";
 import { parseCdpDetail, parseDisplayLldp, parseJunosLldp, parseLldpDetail } from "./neighborText.js";
-import { parseCiscoStyleVlans, parseDisplayVlan, parseJunosVlans } from "./vlanText.js";
+import type { AccessPointSnapshot } from "./accessPoints.js";
+import type { RedundancySnapshot } from "./redundancy.js";
+import { parseCiscoStyleVlans, parseComwareVlans, parseDisplayVlan, parseJunosVlans } from "./vlanText.js";
 import type { PortVlans, VlanReading } from "./vlans.js";
 
 /**
@@ -63,8 +77,18 @@ export type SshProfile = {
   /** The command that prints the running configuration, for configuration backups (#134); null where NerdPoll has none. */
   config: string | null;
   interfaces: { command: string; parse: (text: string) => InterfaceSnapshot[] } | null;
+  /** A second command, for the interfaces the first one leaves out: those with no address, or that are no physical port. */
+  more?: { command: string; parse: (text: string) => InterfaceSnapshot[] };
   neighbors: { command: string; parse: (text: string) => NeighborSnapshot[] }[];
   arp: string | null;
+  /** The command that prints the IPv6 neighbor table. */
+  arpv6?: string;
+  /** The command that prints the MAC address table (#302). */
+  macs?: { command: string; parse: (text: string) => MacRow[] };
+  /** The command that lists a wireless controller's access points (#302), and the platforms it is sent to. */
+  accessPoints?: { command: string; platform: RegExp; parse: (text: string) => AccessPointSnapshot[] | undefined };
+  /** The commands that say which switch this one acts as one with (#301), where no MIB does. */
+  mlag?: { commands: string[]; parse: (outputs: string[], interfaces: InterfaceSnapshot[], neighbors: NeighborSnapshot[]) => RedundancySnapshot[] | null };
   ospf: RoutingCommand | null;
   bgp: RoutingCommand | null;
   /** OSPFv3 neighbors, and the IPv6 BGP summary where the IPv4 one does not list IPv6 sessions. */
@@ -97,6 +121,11 @@ const CDP_DETAIL = { command: "show cdp neighbors detail", parse: parseCdpDetail
 const LLDP_DETAIL = { command: "show lldp neighbors detail", parse: parseLldpDetail };
 const ciscoVlans = (trunk: string) => ({ commands: ["show vlan brief", trunk], parse: ([brief, trunks]: string[]) => parseCiscoStyleVlans(brief ?? "", trunks ?? "") });
 
+/** Comware's one list of every port, routed or switched. */
+const COMWARE_BRIEF = "display interface brief";
+/** FortiOS's settings of every interface: its only read-only command that says a VLAN's number, a VRF, or an aggregate's ports. */
+const FORTI_SETTINGS = "show system interface";
+
 export const PROFILES: Record<SshProfile["id"], SshProfile> = {
   ios: {
     id: "ios",
@@ -106,6 +135,9 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
     arp: "show ip arp",
+    arpv6: "show ipv6 neighbors",
+    macs: { command: "show mac address-table", parse: parseMacTable },
+    accessPoints: { command: "show ap summary", platform: /IOS-XE/i, parse: parseApSummary },
     ospf: ospf("show ip ospf neighbor"),
     bgp: bgp("show ip bgp summary"),
     ospfv3: ospfv3("show ipv6 ospf neighbor"),
@@ -122,6 +154,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interface", parse: parseShowInterfaces },
     neighbors: [CDP_DETAIL, LLDP_DETAIL],
     arp: "show ip arp",
+    arpv6: "show ipv6 neighbor vrf all",
+    macs: { command: "show mac address-table", parse: parseMacTable },
     ospf: ospf("show ip ospf neighbors"),
     bgp: bgp("show ip bgp summary vrf all"),
     ospfv3: ospfv3("show ospfv3 neighbors vrf all"),
@@ -138,6 +172,9 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces", parse: parseShowInterfaces },
     neighbors: [LLDP_DETAIL],
     arp: "show ip arp",
+    arpv6: "show ipv6 neighbors",
+    macs: { command: "show mac address-table", parse: parseMacTable },
+    mlag: { commands: ["show mlag detail", "show mlag interfaces"], parse: parseEosMlag },
     ospf: ospf("show ip ospf neighbor"),
     bgp: bgp("show ip bgp summary vrf all"),
     ospfv3: ospfv3("show ipv6 ospf neighbor"),
@@ -154,6 +191,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "show interfaces terse", parse: parseJunosTerse },
     neighbors: [{ command: "show lldp neighbors", parse: parseJunosLldp }],
     arp: "show arp no-resolve",
+    arpv6: "show ipv6 neighbors",
+    macs: { command: "show ethernet-switching table", parse: parseJunosMacTable },
     ospf: ospf("show ospf neighbor"),
     bgp: bgp("show bgp summary"),
     ospfv3: ospfv3("show ospf3 neighbor"),
@@ -170,6 +209,8 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
     neighbors: [{ command: "display lldp neighbor", parse: parseDisplayLldp }],
     arp: "display arp",
+    arpv6: "display ipv6 neighbors",
+    macs: { command: "display mac-address", parse: parseMacTable },
     ospf: { command: "display ospf peer", parse: parseDisplayOspfPeer },
     bgp: bgp("display bgp peer"),
     ospfv3: null,
@@ -184,15 +225,21 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     config: "display current-configuration",
     identity: [VERSION_COMMANDS.display, "display current-configuration | include sysname"],
     interfaces: { command: "display ip interface brief", parse: parseDisplayIpBrief },
+    more: { command: COMWARE_BRIEF, parse: (text) => parseComwareBrief(text).interfaces },
     neighbors: [{ command: "display lldp neighbor-information verbose", parse: parseDisplayLldp }],
     arp: "display arp",
+    arpv6: "display ipv6 neighbors all",
+    macs: { command: "display mac-address", parse: parseMacTable },
     ospf: { command: "display ospf peer", parse: parseDisplayOspfPeer },
     bgp: bgp("display bgp peer ipv4"),
     ospfv3: null,
     bgpv6: null,
-    bundles: null,
-    vrfs: null,
-    vlans: null,
+    bundles: { command: "display link-aggregation verbose", parse: parseComwareAggregation },
+    vrfs: { command: "display ip interface brief", parse: parseComwareVpnColumn },
+    vlans: {
+      commands: ["display vlan brief", COMWARE_BRIEF, "display port trunk", "display port hybrid"],
+      parse: ([names, brief, trunk, hybrid]: string[]) => parseComwareVlans(names ?? "", brief ?? "", trunk ?? "", hybrid ?? ""),
+    },
   },
   fortios: {
     id: "fortios",
@@ -200,15 +247,16 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     config: "show",
     identity: [VERSION_COMMANDS.fortios],
     interfaces: { command: "get system interface physical", parse: parseFortiInterfaces },
+    more: { command: FORTI_SETTINGS, parse: parseFortiSettings },
     neighbors: [],
     arp: "get system arp",
     ospf: ospf("get router info ospf neighbor"),
     bgp: bgp("get router info bgp summary"),
     ospfv3: null,
     bgpv6: null,
-    bundles: null,
-    vrfs: null,
-    vlans: null,
+    bundles: { command: FORTI_SETTINGS, parse: parseFortiAggregates },
+    vrfs: { command: FORTI_SETTINGS, parse: parseFortiVrfs },
+    vlans: { commands: [FORTI_SETTINGS], parse: ([text]: string[]) => parseFortiVlans(text ?? "") },
   },
   panos: {
     id: "panos",
@@ -232,15 +280,18 @@ export const PROFILES: Record<SshProfile["id"], SshProfile> = {
     config: "/export terse",
     identity: [VERSION_COMMANDS.routeros, "/system identity print", "/system routerboard print"],
     interfaces: { command: "/ip address print terse", parse: parseRouterOsAddresses },
+    more: { command: "/interface print terse", parse: parseRouterOsInterfaces },
     neighbors: [{ command: "/ip neighbor print detail", parse: parseRouterOsNeighbors }],
     arp: "/ip arp print terse",
+    arpv6: "/ipv6 neighbor print terse",
+    macs: { command: "/interface bridge host print terse", parse: parseRouterOsHosts },
     ospf: { command: "/routing ospf neighbor print", parse: parseRouterOsOspf },
     bgp: { command: "/routing bgp session print", parse: parseRouterOsBgpSessions },
     ospfv3: null,
     bgpv6: null,
-    bundles: null,
-    vrfs: null,
-    vlans: null,
+    bundles: { command: "/interface bonding print terse", parse: parseRouterOsBonds },
+    vrfs: { command: "/ip vrf print terse", parse: parseRouterOsVrfs },
+    vlans: { commands: ["/interface bridge print terse", "/interface bridge vlan print terse", "/interface bridge port print terse", "/interface vlan print terse"], parse: parseRouterOsVlans },
   },
   // Anything else: the Cisco-style neighbor commands many platforms accept.
   generic: {
@@ -284,19 +335,59 @@ export function parseNeighbors(profile: SshProfile, outputs: Record<string, stri
   return profile.neighbors.flatMap((item) => item.parse(outputs[item.command] ?? ""));
 }
 
+/**
+ * What the commands say of the switch this one acts as one with, added to a snapshot (#301). When the device refused
+ * them, what is stored of an earlier scan stays.
+ */
+export function applyMlag(snapshot: DeviceSnapshot, profile: SshProfile, outputs: Record<string, string>): void {
+  if (!profile.mlag) return;
+  const items = profile.mlag.parse(profile.mlag.commands.map((command) => outputs[command] ?? ""), snapshot.interfaces, snapshot.neighbors);
+  const read = (snapshot.redundancy ??= { items: [], unanswered: ["hsrp", "vrrp", "ha"] });
+  if (items) read.items.push(...items);
+  else read.unanswered.push("mlag");
+}
+
+/** What a full poll over SSH asks for beside what it always does. platform is what the version output named. */
+export type PollReads = { arp: boolean; fdb?: boolean; platform?: string };
+
 /** The commands for a full poll over SSH, after the version command picked the profile. */
-export function pollCommands(profile: SshProfile, options: { arp: boolean }): string[] {
+export function pollCommands(profile: SshProfile, options: PollReads): string[] {
   const commands = [
     ...profile.identity.slice(1),
     ...(profile.interfaces ? [profile.interfaces.command] : []),
+    ...(profile.more ? [profile.more.command] : []),
     ...neighborCommands(profile),
     ...(options.arp && profile.arp ? [profile.arp] : []),
+    ...(options.arp && profile.arpv6 ? [profile.arpv6] : []),
+    ...(options.fdb && profile.macs ? [profile.macs.command] : []),
+    ...(profile.accessPoints?.platform.test(options.platform ?? "") ? [profile.accessPoints.command] : []),
+    ...(profile.mlag?.commands ?? []),
     ...[profile.ospf, profile.bgp, profile.ospfv3, profile.bgpv6].flatMap((item) => (item ? [item.command] : [])),
     ...(profile.bundles ? [profile.bundles.command] : []),
     ...(profile.vrfs ? [profile.vrfs.command] : []),
     ...(profile.vlans ? profile.vlans.commands : []),
   ];
   return [...new Set(commands)];
+}
+
+/** Add the interfaces a second command lists. One the first command has too gets only what that one did not say. */
+export function addInterfaces(interfaces: InterfaceSnapshot[], more: InterfaceSnapshot[]): void {
+  for (const item of more) {
+    const known = findInterface(interfaces, item.name);
+    if (!known) {
+      interfaces.push({ ...item, ifIndex: interfaces.length + 1 });
+      continue;
+    }
+    known.alias ||= item.alias;
+    known.mac ||= item.mac;
+    known.adminStatus ||= item.adminStatus;
+    known.operStatus ||= item.operStatus;
+    known.type ??= item.type;
+    known.mtu ??= item.mtu;
+    known.speedMbps ??= item.speedMbps;
+    if (known.ipv4.length === 0) known.ipv4 = item.ipv4;
+    if (known.ipv6.length === 0) known.ipv6 = item.ipv6;
+  }
 }
 
 /**
@@ -314,12 +405,6 @@ export function applyBundleMembers(interfaces: InterfaceSnapshot[], members: Bun
     return item;
   };
   for (const { bundle, member } of members) ensure(member).memberOf = ensure(bundle).name;
-}
-
-/** An interface by name. Junos keeps unit 0's address on the physical port, so ge-0/0/1.0 is also ge-0/0/1. */
-function findInterface(interfaces: InterfaceSnapshot[], name: string): InterfaceSnapshot | undefined {
-  const find = (wanted: string) => interfaces.find((own) => canonicalInterface(own.name) === canonicalInterface(wanted));
-  return find(name) ?? (name.endsWith(".0") ? find(name.slice(0, -2)) : undefined);
 }
 
 /** Put each interface in its VRF. An interface the VRF command names but the interface command did not list is skipped: it has no address. */
@@ -362,6 +447,7 @@ export function placePeers(interfaces: InterfaceSnapshot[], peers: RoutingPeerSn
 export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: string, outputs: Record<string, string>): { snapshot: DeviceSnapshot; facts: VersionFacts } {
   const facts = parseVersion([versionText, ...profile.identity.slice(1).map((command) => outputs[command] ?? "")].join("\n"));
   const interfaces = profile.interfaces ? profile.interfaces.parse(outputs[profile.interfaces.command] ?? "") : [];
+  if (profile.more) addInterfaces(interfaces, profile.more.parse(outputs[profile.more.command] ?? ""));
   if (profile.bundles) applyBundleMembers(interfaces, profile.bundles.parse(outputs[profile.bundles.command] ?? ""));
   if (profile.vrfs) applyVrfMembers(interfaces, profile.vrfs.parse(outputs[profile.vrfs.command] ?? ""));
   const vlanReading = profile.vlans ? profile.vlans.parse(profile.vlans.commands.map((command) => outputs[command] ?? "")) : { vlans: [], ports: [] };
@@ -377,24 +463,29 @@ export function snapshotFromSsh(ip: string, profile: SshProfile, versionText: st
     .filter(Boolean)
     .slice(0, 3)
     .join(" ");
-  return {
-    facts,
-    snapshot: {
-      ip,
-      sysName: facts.hostname,
-      sysDescr: descr,
-      sysObjectId: "",
-      sysContact: "",
-      sysLocation: "",
-      sysServices: null,
-      uptimeSeconds: null,
-      model: facts.model,
-      serial: facts.serial,
-      interfaces,
-      neighbors: parseNeighbors(profile, outputs),
-      routingPeers,
-      arp: profile.arp ? parseArp(outputs[profile.arp] ?? "") : [],
-      vlans: vlanReading.vlans,
-    },
+  const neighbors = parseNeighbors(profile, outputs);
+  const macs = profile.macs ? outputs[profile.macs.command] : undefined;
+  const accessPoints = profile.accessPoints?.parse(outputs[profile.accessPoints.command] ?? "");
+  const snapshot: DeviceSnapshot = {
+    ip,
+    sysName: facts.hostname,
+    sysDescr: descr,
+    sysObjectId: "",
+    sysContact: "",
+    sysLocation: "",
+    sysServices: null,
+    uptimeSeconds: null,
+    model: facts.model,
+    serial: facts.serial,
+    interfaces,
+    neighbors,
+    routingPeers,
+    arp: [...(profile.arp ? parseArp(outputs[profile.arp] ?? "") : []), ...(profile.arpv6 ? parseIpv6Neighbors(outputs[profile.arpv6] ?? "") : [])],
+    vlans: vlanReading.vlans,
+    // A device that refused the command, or was not asked, says nothing of its hosts: what is stored of them stays.
+    ...(profile.macs && macs !== undefined && !refused(macs) ? { fdb: forwardingEntries(profile.macs.parse(macs), interfaces, vlanReading.vlans) } : {}),
+    ...(accessPoints ? { accessPoints } : {}),
   };
+  applyMlag(snapshot, profile, outputs);
+  return { facts, snapshot };
 }

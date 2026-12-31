@@ -292,14 +292,14 @@ The change may be expected, for example after a replacement or a reinstall. If s
    - `/system resource print` (MikroTik RouterOS)
 4. It runs that platform's [command set](#command-sets).
 
-The command set reads the host name, model, serial number, interfaces and their addresses, port-channel members, VRFs, and VLANs. It also reads neighbors, OSPF and BGP neighbors, and, when the crawl is on, the ARP table. Not every platform has every command.
+The command set reads the host name, model, serial number, interfaces and their addresses, port-channel members, VRFs, and VLANs. It also reads neighbors, and OSPF and BGP neighbors. With the crawl or endpoint collection on, it reads the ARP and IPv6 neighbor tables, and with endpoint collection the MAC address table. Not every platform has every command.
 
 An address with nothing on port 22 is not kept waiting for SSH, so SSH discovery costs a large, sparse range almost nothing.
 
 - **On the device's page:** **Read by** says `SSH only (no SNMP answer)`. The device has no sysObjectID, so its vendor and platform come from the version output.
 - **No answer on port 22:** the address is skipped quietly, the same as one that does not answer SNMP.
 - **Slow links:** the TCP probe waits 1.5 seconds. A device whose port 22 takes longer to answer is not tried over SSH, and no network setting changes that limit. [Test a credential](#test-a-credential) waits up to 10 seconds, so it can show whether SSH works there.
-- **Role:** FortiOS and PAN-OS devices found this way get the role `firewall`, and RouterOS devices `router`. Other platforms get `router` when they list routing peers.
+- **Role:** FortiOS and PAN-OS devices found this way get the role `firewall`, and RouterOS devices `router`. A controller that lists its access points gets `wireless`. Other platforms get `router` when they list routing peers.
 - **No SNMP at all:** with SSH discovery on, a network may have no SNMP credentials, to be polled over SSH alone.
 - **Unknown system:** a device whose version output names no operating system NerdPoll knows is logged and skipped, as below.
 
@@ -330,9 +330,9 @@ For each device, NerdPoll sends one `Capabilities` request and then one `Get` pe
 | Path | What NerdPoll reads from it |
 | --- | --- |
 | `/system/state` | Host name and domain, software version, boot time (the uptime) |
-| `/interfaces` | Each interface's name, description, type, MTU, speed, admin and operational status, MAC, and IPv4 and IPv6 addresses. Port-channel membership (`aggregate-id`), and switch-port mode and VLANs. |
+| `/interfaces` | Each interface's name, description, type, MTU, speed, admin and operational status, MAC, and IPv4 and IPv6 addresses. Port-channel membership (`aggregate-id`), and switch-port mode and VLANs. VRRP groups, and the ARP and IPv6 neighbor tables when the crawl or endpoint collection is on. |
 | `/lldp` | LLDP neighbors: system name, port, management address, and capabilities |
-| `/network-instances` | VRFs (each `L3VRF` instance and its interfaces), VLANs, BGP neighbors and their state (with the local AS and router ID), and OSPFv2 neighbors |
+| `/network-instances` | VRFs (each `L3VRF` instance and its interfaces), VLANs, BGP neighbors and their state (with the local AS and router ID), and OSPFv2 and IS-IS neighbors. The MAC address table (`fdb`), when endpoint collection is on. |
 | `/components` | Hardware: the chassis' model and serial number, and its modules, cards, power supplies, fans, and transceivers, as in [Hardware](#hardware) |
 
 A subinterface other than 0 becomes an interface of its own, named as the device names it, else `<interface>.<index>`.
@@ -345,6 +345,7 @@ NerdPoll never sends `Set` or `Subscribe`: its gRPC client has neither call (see
 - **In NerdPoll:** the device's page shows **Read by** `gNMI (OpenConfig)`, and **Devices** a `gNMI` tag.
 - **Matching:** the device has no sysObjectID, so it matches a known device by address, then serial number, then name.
 - **Links and outputs:** gNMI devices join the same network as the rest. Their LLDP neighbors make links to devices read over SNMP or SSH. They go to NerdGram, the topology export, feeds, NetBox, and the Map the same way.
+- **VRRP:** OpenConfig gives a group's addresses and priority, and does not say which router is the master. The role is **Unknown**.
 - **Prometheus:** [Prometheus targets](integrations.md#prometheus) list only devices read over SNMP, since those are what an SNMP exporter can scrape.
 
 #### When gNMI answers only in part
@@ -391,15 +392,28 @@ Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. Ner
 | Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary vrf all`, `show ipv6 bgp summary vrf all` |
 | Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor`, `show ospf3 neighbor` | `show bgp summary` (IPv4 and IPv6) |
 | Huawei VRP | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | `display eth-trunk` | `display ip vpn-instance verbose` | `display vlan` | `display lldp neighbor` | `display arp` | `display ospf peer` | `display bgp peer` |
-| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief` | — | — | — | `display lldp neighbor-information verbose` | `display arp` | `display ospf peer` | `display bgp peer ipv4` |
-| Fortinet FortiOS | `get system status` | `get system interface physical` | — | — | — | — | `get system arp` | `get router info ospf neighbor` | `get router info bgp summary` |
+| H3C and HPE Comware | `display version`, `display current-configuration \| include sysname` | `display ip interface brief`, `display interface brief` | `display link-aggregation verbose` | `display ip interface brief` | `display vlan brief`, `display interface brief`, `display port trunk`, `display port hybrid` | `display lldp neighbor-information verbose` | `display arp` | `display ospf peer` | `display bgp peer ipv4` |
+| Fortinet FortiOS | `get system status` | `get system interface physical`, `show system interface` | `show system interface` | `show system interface` | `show system interface` | — | `get system arp` | `get router info ospf neighbor` | `get router info bgp summary` |
 | Palo Alto Networks PAN-OS | `show system info` | `show interface all` | `show interface all` (aggregate groups) | `show interface all` (virtual routers) | — | `show lldp neighbors all` | `show arp all` | — | `show routing protocol bgp summary` |
-| MikroTik RouterOS | `/system resource print`, `/system identity print`, `/system routerboard print` | `/ip address print terse` | — | — | — | `/ip neighbor print detail` | `/ip arp print terse` | `/routing ospf neighbor print` | `/routing bgp session print` |
+| MikroTik RouterOS | `/system resource print`, `/system identity print`, `/system routerboard print` | `/ip address print terse`, `/interface print terse` | `/interface bonding print terse` | `/ip vrf print terse` | `/interface bridge print terse`, `/interface bridge vlan print terse`, `/interface bridge port print terse`, `/interface vlan print terse` | `/ip neighbor print detail` | `/ip arp print terse` | `/routing ospf neighbor print` | `/routing bgp session print` |
 | Any other platform | `show version` | — | — | — | — | `show cdp neighbors detail`, `show lldp neighbors detail` | — | — | — |
 
-- **A device that answered SNMP** gets only the neighbor commands. Its interfaces, port-channel members, VRFs, VLANs, ARP table, and OSPF and BGP neighbors come from SNMP.
+These commands read the rest:
+
+| Platform | MAC address table | IPv6 neighbors | Others |
+| --- | --- | --- | --- |
+| Cisco IOS and IOS-XE | `show mac address-table` | `show ipv6 neighbors` | On IOS-XE, `show ap summary`: [access points](#access-points) |
+| Cisco NX-OS | `show mac address-table` | `show ipv6 neighbor vrf all` | — |
+| Arista EOS | `show mac address-table` | `show ipv6 neighbors` | `show mlag detail`, `show mlag interfaces`: [MLAG](#redundancy) |
+| Juniper Junos | `show ethernet-switching table` | `show ipv6 neighbors` | — |
+| Huawei VRP | `display mac-address` | `display ipv6 neighbors` | — |
+| H3C and HPE Comware | `display mac-address` | `display ipv6 neighbors all` | — |
+| MikroTik RouterOS | `/interface bridge host print terse` | `/ipv6 neighbor print terse` | — |
+
+- **The MAC address, ARP, and IPv6 neighbor tables** are read when the network [collects endpoints](#endpoints), and the last two also when the crawl is on.
+- **A device that answered SNMP** gets only the neighbor commands, and an Arista switch the MLAG commands with them. Its interfaces, port-channel members, VRFs, VLANs, ARP table, and OSPF and BGP neighbors come from SNMP.
 - **A FortiGate** has no neighbor command in its set, so SSH adds nothing to one that answered SNMP.
-- **The other commands** run only on devices polled over SSH alone, and the ARP command only when the crawl is on.
+- **The other commands** run only on devices polled over SSH alone.
 - **A shared command**, such as PAN-OS `show interface all`, runs once for all the readings that need it.
 - **Cisco IOS-XR** uses the IOS and IOS-XE set.
 
@@ -437,7 +451,7 @@ It also names the neighbors it did not follow because they are outside the crawl
 
 Some devices advertise a neighbor's name and MAC address over CDP or LLDP but no management address, so there is nothing to crawl to. With the crawl on, NerdPoll looks the neighbor up:
 
-1. In the polling device's ARP table, where the neighbor's chassis MAC (from LLDP) gives an address. Over SNMP the tables are IP-MIB `ipNetToMediaTable` and, for IPv6 neighbors, `ipNetToPhysicalTable`. An IPv4 address is preferred. Over SSH alone, it is the output of the platform's ARP command. NerdPoll reads no ARP table over gNMI.
+1. In the polling device's ARP table, where the neighbor's chassis MAC (from LLDP) gives an address. Over SNMP the tables are IP-MIB `ipNetToMediaTable` and, for IPv6 neighbors, `ipNetToPhysicalTable`. An IPv4 address is preferred. Over SSH alone, it is the output of the platform's ARP and IPv6 neighbor commands, and over gNMI, OpenConfig's neighbor lists.
 2. Otherwise in DNS, by the name the neighbor advertised. Lookups use the NerdPoll machine's resolver (in Docker, the container's).
 
 The log says which worked, or that neither did. For example: `198.51.100.65: LLDP neighbor wan-sw1.example.com reports no management address; its MAC 02:00:00:00:51:01 is 198.51.100.81 in the ARP table.`
@@ -588,13 +602,15 @@ The address is not added to the inventory: it could be any server. The scan log 
 
 **Collect endpoints** on a network's form records the hosts on each switch's access ports. For each it keeps the MAC address, the port, the VLAN, and the IP addresses the network's ARP tables give it. It answers "where is this laptop plugged in?" from the device search.
 
-It is off by default. It needs an SNMP credential ticked, since endpoints are read over SNMP.
+It is off by default.
 
 > **Personal data:** A MAC address and an IP address can identify a person's computer or phone. Where data protection law applies, collect endpoints only where you have a reason to, and keep the retention short. See [Security](security.md#discovery).
 
 ### How endpoints are read
 
-NerdPoll reads the forwarding table over SNMP from every device that answers SNMP in the scan. It tries these in order, and takes the first that has entries:
+NerdPoll reads the forwarding table of every device in the scan, the way it polls that device.
+
+**Over SNMP**, it tries these in order, and takes the first that has entries:
 
 1. Q-BRIDGE-MIB `dot1qTpFdbTable`. Its filtering database ID is taken as the VLAN.
 2. On a Cisco switch, BRIDGE-MIB `dot1dTpFdbTable`, which it keeps once per VLAN. NerdPoll reads the table of each VLAN that has an access port, with the same credential.
@@ -602,7 +618,11 @@ NerdPoll reads the forwarding table over SNMP from every device that answers SNM
    - The SNMP view on the switch must allow it. A VLAN that does not answer is skipped.
 3. On any other switch, the one BRIDGE-MIB `dot1dTpFdbTable`, with no VLAN (shown as `—`).
 
-Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not run MAC-table commands.
+**On a device polled over SSH alone**, it runs the platform's MAC address table command: see [Command sets](#command-sets). Entries the switch learned are taken, and static ones are not. FortiOS has no read-only command for it, and NerdPoll runs none on PAN-OS, so firewalls polled over SSH have no endpoints.
+
+**Over gNMI**, it reads the `fdb` of each network instance in OpenConfig. A device that does not serve it has no endpoints.
+
+When a device refuses the command, or does not answer for the table, the endpoints it had stay as they were.
 
 **What is an endpoint.** A learned MAC address (status `learned`) on a port where a host can be. These are left out:
 
@@ -610,7 +630,7 @@ Devices read over SSH alone or over gNMI have no endpoints: NerdPoll does not ru
 - Ports that see every MAC behind them: a port with a CDP or LLDP neighbor, a trunk, a port-channel, and a member of a port-channel.
 - The switch's own interface MACs.
 
-**IP addresses.** The scan reads the ARP table and the IPv6 neighbor table of every device that answers SNMP. Each endpoint gets the addresses those tables have for its MAC: at most 4, IPv4 first, each in numeric order. Link-local IPv6 addresses are left out. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
+**IP addresses.** The scan reads the ARP table and the IPv6 neighbor table of every device it polls. Each endpoint gets the addresses those tables have for its MAC: at most 4, IPv4 first, each in numeric order. Link-local IPv6 addresses are left out. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
 
 ### Where to see endpoints
 
@@ -863,8 +883,9 @@ An access point behind a wireless controller usually answers no SNMP itself. The
 | Cisco AireOS, Catalyst 9800, and Catalyst switches with a controller in them | AIRESPACE-WIRELESS-MIB `bsnAPTable` (`1.3.6.1.4.1.14179.2.2.1`) |
 | Aruba mobility controllers | WLSX-WLAN-MIB `wlsxWlanAPTable` (`1.3.6.1.4.1.14823.2.2.1.5.2.1.4`) |
 | Aruba Instant | AI-AP-MIB `aiAccessPointTable` (`1.3.6.1.4.1.14823.2.3.3.1.2.1`) |
+| Catalyst 9800 polled over SSH alone | `show ap summary` |
 
-**What is kept for each:** its name, model, serial number, MAC addresses, IP address, OS version, location, and whether it is up. Aruba Instant gives no OS version and no location, and only Cisco gives the Ethernet port's MAC address. At most 10,000 for each controller.
+**What is kept for each:** its name, model, serial number, MAC addresses, IP address, OS version, location, and whether it is up. Aruba Instant gives no OS version and no location, and only Cisco gives the Ethernet port's MAC address. `show ap summary` gives no serial number and no OS version, so poll a Catalyst 9800 over SNMP to have them. AireOS is read over SNMP only. At most 10,000 for each controller.
 
 **An access point is part of its controller**, not a device of its own. It is not counted as a device, and its status is what the controller says.
 
@@ -905,6 +926,9 @@ NerdPoll reads which device of a group carries the traffic: the active one, or t
 | Switch | What is read |
 | --- | --- |
 | Cisco Nexus (vPC) | CISCO-VPC-MIB (`1.3.6.1.4.1.9.9.807`): the domain, the role, the peer link, and the port-channels both switches share |
+| Arista EOS (MLAG) | `show mlag detail` and `show mlag interfaces` over SSH: the same. The domain has a name, not a number |
+
+Arista has no MIB for MLAG. A switch polled over SNMP is asked over SSH when its network signs in for neighbors: set **SSH neighbors for SNMP devices** to **Always** to have it at every scan.
 
 Both switches of such a pair forward, so neither is active or standby. NerdPoll keeps which is the *primary* now: the one that keeps its ports up when the two lose each other. The peer is the switch CDP or LLDP sees on the peer link, or the device that has the address the pair keeps alive to. The same domain number alone makes no pair.
 
@@ -987,7 +1011,7 @@ A port-channel (LAG, EtherChannel, aggregated Ethernet, Eth-Trunk) joins several
 
 An interface is a port-channel when its type is `ieee8023adLag` (161), or its name starts like one: `Port-channel`, `Po`, `ae`, `bond`, `Eth-Trunk`, `Bridge-Aggregation`, `lag`, or `Trk`.
 
-**Over SSH**, members come from each platform's port-channel command in [Command sets](#command-sets). H3C and HPE Comware port-channels are not yet read over SSH; over SNMP they are.
+**Over SSH**, members come from each platform's port-channel command in [Command sets](#command-sets).
 
 **On the device page**, **Interfaces** gets a **Port-channel** column. A member says `Member of <port-channel>`, and a port-channel says how many members it has.
 
@@ -1031,7 +1055,7 @@ Two VRF-lite routers that call the same VRF by different names get no subnet lin
 
 - IOS BGP sessions inside a VRF over SSH, and over SNMP on a release without `cbgpPeer3Table`.
 - Per-VRF OSPF over SNMP, and per-VRF BGP on other vendors' devices, which need SNMPv3 contexts.
-- Comware VRFs.
+- Comware VRFs over SSH, on a release whose `display ip interface brief` has no **VPN instance** column.
 
 ### VLANs
 
@@ -1056,7 +1080,9 @@ These are read on devices polled over SSH alone:
 - **A port in more than one VLAN** of `show vlan brief`, which the trunk command does not list, is a trunk carrying those VLANs.
 - **Junos:** `show vlans extensive`, whose member lines say tagged or untagged and access or trunk.
 - **VRP:** `display vlan`. A port tagged (TG) in any VLAN is a trunk whose untagged (UT) VLAN is native. A port untagged in one VLAN only is an access port.
-- **Comware** is not read yet.
+- **Comware:** names from `display vlan brief`, access ports and native VLANs (PVIDs) from `display interface brief`, and the VLANs of trunk and hybrid ports from `display port trunk` and `display port hybrid`. A hybrid port that sends any VLAN tagged counts as a trunk.
+- **FortiOS:** each VLAN interface in `show system interface`, by its VLAN ID and name. A FortiGate's ports are routed, so none is an access port or a trunk.
+- **RouterOS:** bridges with `vlan-filtering=yes`. Access ports and trunks come from the bridge's VLAN table and each port's PVID, and a VLAN's name from the VLAN interface on the bridge. A bridge that does not filter has no VLANs of its own.
 
 #### What NerdPoll keeps and shows
 
@@ -1135,10 +1161,10 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 | Platform | Written for | What is read, and what is not |
 | --- | --- | --- |
 | Huawei VRP | V200R0xx (VRP 5.x and 8.x `display` output) | OSPF and BGP. See [Huawei VRP](#huawei-vrp). |
-| H3C and HPE Comware | Comware 7 | OSPF and BGP. See [H3C and HPE Comware](#h3c-and-hpe-comware). |
-| Fortinet FortiOS | 7.0 to 7.4 | Identity, physical ports, OSPF, and BGP. No LLDP. See [Fortinet FortiOS](#fortinet-fortios). |
+| H3C and HPE Comware | Comware 7 | Identity, interfaces, VLANs, VPN instances, port-channels, OSPF, and BGP. See [H3C and HPE Comware](#h3c-and-hpe-comware). |
+| Fortinet FortiOS | 7.0 to 7.4 | Identity, interfaces, VLANs, VRFs, port-channels, OSPF, and BGP. No LLDP and no endpoints. See [Fortinet FortiOS](#fortinet-fortios). |
 | Palo Alto Networks PAN-OS | 10.x and 11.x, legacy routing engine | Identity, interfaces, virtual routers, LLDP, and BGP. No OSPF. See [Palo Alto Networks PAN-OS](#palo-alto-networks-pan-os). |
-| MikroTik RouterOS | 7 | Identity, addressed interfaces, neighbors, OSPF, and BGP. See [MikroTik RouterOS](#mikrotik-routeros). |
+| MikroTik RouterOS | 7 | Identity, interfaces, VLANs, VRFs, port-channels, neighbors, OSPF, and BGP. See [MikroTik RouterOS](#mikrotik-routeros). |
 
 #### Huawei VRP
 
@@ -1147,13 +1173,16 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 
 #### H3C and HPE Comware
 
+- **Interfaces:** `display interface brief` gives every port with its state, speed, and description, and `display ip interface brief` the addresses.
+- **VPN instances:** the **VPN instance** column of `display ip interface brief`. Releases without that column show no VRFs.
 - **OSPF:** `display ospf peer`, a table with each neighbor's router ID, address, state, and interface.
 - **BGP:** `display bgp peer ipv4`. Comware 7 refuses `display bgp peer` without an address family. A peer marked `*` (created dynamically) is read like any other.
 
 #### Fortinet FortiOS
 
 - **Identity:** `get system status` gives the model, version and build (`7.4.3 build 2573`), host name, and serial number.
-- **Interfaces:** `get system interface physical` lists physical ports only, with their IPv4 and IPv6 addresses, link status, and speed. VLAN interfaces, loopbacks, aggregates, and tunnels are not in it.
+- **Interfaces:** `get system interface physical` lists physical ports only, with their IPv4 and IPv6 addresses, link status, and speed. VLAN interfaces, aggregates, loopbacks, and tunnels come from `show system interface`, with their addresses, VLAN IDs, VRFs, and members. A VRF on a FortiGate is a number.
+- **Settings:** `show system interface` prints an interface's whole configuration, and with PPPoE that includes an encrypted password. NerdPoll takes only the settings named here. It stores nothing else and logs none of it.
 - **Routing:** OSPF and BGP come from `get router info ospf neighbor` and `get router info bgp summary`.
 - **Neighbors:** NerdPoll reads no LLDP neighbors from a FortiGate.
 - **VDOMs:** a FortiGate with several VDOMs answers router commands only inside a VDOM, which a single command cannot enter. Its routing peers may be missing.
@@ -1171,7 +1200,8 @@ FortiOS, PAN-OS, and MikroTik RouterOS have command sets of their own, and Huawe
 #### MikroTik RouterOS
 
 - **Identity:** `/system resource print` gives the version and board, `/system identity print` the name, and `/system routerboard print` the model and serial number. A CHR has no routerboard: its board name stands in for the model.
-- **Interfaces:** `/ip address print terse` lists interfaces that have an address, skipping disabled and invalid ones.
+- **Interfaces:** `/interface print terse` lists every interface with its type, state, and MAC address, and `/ip address print terse` the addresses.
+- **VRFs and bonds:** `/ip vrf print terse` and `/interface bonding print terse`. RouterOS 6 has no `/ip vrf`, so it shows no VRFs.
 - **Neighbors:** `/ip neighbor print detail` lists neighbors found by MNDP, CDP, and LLDP in one table. The local interface is the port, not the bridge it belongs to.
 - **Neighbor protocol:** a neighbor that only CDP found is stored as CDP, any other as LLDP, because NerdPoll's model has no MNDP kind.
 - **Routing:** `/routing ospf neighbor print` and `/routing bgp session print`. A BGP session appears once the peer has answered, and the `E` flag marks it established. RouterOS 6 has no `/routing bgp session`, so its BGP peers are not read.

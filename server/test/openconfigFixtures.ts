@@ -170,6 +170,116 @@ export const ARISTA_LEAF: OpenConfigDevice = {
   },
 };
 
+/** sd-gn1: an Arista switch with what #304 reads: hosts, ARP and IPv6 neighbors, a VRRP group, and IS-IS adjacencies. */
+export const ARISTA_DEPTH: OpenConfigDevice = {
+  models: ocModels([{ name: "arista-exp-eos", organization: "Arista Networks <http://arista.com/>", version: "1.0.0" }]),
+  encodings: ["JSON_IETF"],
+  paths: {
+    "/system/state": { "openconfig-system:state": { hostname: "sd-gn1", "domain-name": "example.com", "software-version": "4.32.1F" } },
+    "/interfaces": {
+      "openconfig-interfaces:interface": [
+        {
+          name: "Ethernet1",
+          state: { name: "Ethernet1", ifindex: 1, "oper-status": "UP" },
+          subinterfaces: {
+            subinterface: [
+              {
+                index: 0,
+                "openconfig-if-ip:ipv4": {
+                  addresses: { address: [{ ip: "192.0.2.228", config: { "prefix-length": 31 } }] },
+                  neighbors: { neighbor: [{ ip: "192.0.2.229", state: { ip: "192.0.2.229", "link-layer-address": "02:00:5e:00:87:e5", origin: "DYNAMIC" } }] },
+                },
+              },
+            ],
+          },
+        },
+        ...[5, 6].map((port) => ({
+          name: `Ethernet${port}`,
+          state: { name: `Ethernet${port}`, ifindex: port, "oper-status": "UP" },
+          "openconfig-if-ethernet:ethernet": { state: { "mac-address": `02:00:5e:00:87:0${port}` }, "openconfig-vlan:switched-vlan": { state: { "interface-mode": "ACCESS", "access-vlan": 10 } } },
+        })),
+        {
+          name: "Vlan10",
+          state: { name: "Vlan10", ifindex: 5000010, "oper-status": "UP" },
+          "openconfig-vlan:routed-vlan": {
+            state: { vlan: 10 },
+            "openconfig-if-ip:ipv4": {
+              addresses: {
+                address: [
+                  {
+                    ip: "203.0.113.87",
+                    config: { ip: "203.0.113.87", "prefix-length": 28 },
+                    vrrp: { "vrrp-group": [{ "virtual-router-id": 10, config: { "virtual-router-id": 10, "virtual-address": ["203.0.113.92"], priority: 110 }, state: { "current-priority": 120 } }] },
+                  },
+                ],
+              },
+              neighbors: { neighbor: [{ ip: "203.0.113.89", state: { "link-layer-address": "02:00:5E:00:87:50" } }] },
+            },
+            "openconfig-if-ip:ipv6": {
+              neighbors: {
+                neighbor: [
+                  { ip: "2001:DB8:87::51", state: { "link-layer-address": "02:00:5e:00:87:51" } },
+                  { ip: "fe80::51", state: { "link-layer-address": "02:00:5e:00:87:51" } },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+    "/lldp": {
+      "openconfig-lldp:interfaces": { interface: [{ name: "Ethernet1", neighbors: { neighbor: [{ id: "1", state: { "system-name": "sd-core1.example.com", "port-id": "Ethernet9", "management-address": "192.0.2.229" } }] } }] },
+    },
+    "/network-instances": {
+      "openconfig-network-instance:network-instance": [
+        {
+          name: "default",
+          config: { type: "openconfig-network-instance-types:DEFAULT_INSTANCE" },
+          vlans: { vlan: [{ "vlan-id": 10, config: { name: "USERS" } }] },
+          fdb: {
+            "mac-table": {
+              entries: {
+                entry: [
+                  { "mac-address": "02:00:5e:00:87:50", vlan: 10, state: { "mac-address": "02:00:5e:00:87:50", vlan: 10, "entry-type": "DYNAMIC" }, interface: { "interface-ref": { state: { interface: "Ethernet5", subinterface: 0 } } } },
+                  { "mac-address": "02:00:5e:00:87:51", vlan: 10, state: { "entry-type": "DYNAMIC" }, interface: { "interface-ref": { config: { interface: "Ethernet6" } } } },
+                  { "mac-address": "02:00:5e:00:87:01", vlan: 10, state: { "entry-type": "STATIC" }, interface: { "interface-ref": { state: { interface: "Ethernet5" } } } },
+                  { "mac-address": "02:00:5e:00:87:e5", vlan: 10, state: { "entry-type": "DYNAMIC" }, interface: { "interface-ref": { state: { interface: "Ethernet1" } } } },
+                  { "mac-address": "02:00:5e:00:87:e6", vlan: 10, state: { "entry-type": "DYNAMIC" }, interface: { "interface-ref": { state: { interface: "Vxlan1" } } } },
+                ],
+              },
+            },
+          },
+          protocols: {
+            protocol: [
+              {
+                identifier: "openconfig-policy-types:ISIS",
+                name: "UNDERLAY",
+                isis: {
+                  global: { state: { net: ["49.0001.1980.5110.0087.00"] } },
+                  interfaces: {
+                    interface: [
+                      {
+                        "interface-id": "Ethernet1",
+                        levels: {
+                          level: [
+                            { "level-number": 1, adjacencies: { adjacency: [{ "system-id": "1980.5110.0229", state: { "adjacency-state": "INIT" } }] } },
+                            { "level-number": 2, adjacencies: { adjacency: [{ "system-id": "1980.5110.0229", state: { "system-id": "1980.5110.0229", "neighbor-ipv4-address": "192.0.2.229", "adjacency-state": "UP" } }] } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    "/components": { "openconfig-platform:components": { component: [{ name: "Chassis", state: { type: "openconfig-platform-types:CHASSIS", "part-no": "DCS-7050SX3-48YC8", "serial-no": "LAB0000S087", "mfg-name": "Arista Networks" } }] } },
+  },
+};
+
 /** core1: a Cisco IOS XR router. One update per list entry, under its keyed path; a subinterface, OSPF in a VRF. */
 export const CISCO_XR: OpenConfigDevice = {
   models: ocModels([{ name: "Cisco-IOS-XR-ifmgr-oper", organization: "Cisco Systems, Inc.", version: "2023-09-01" }]),

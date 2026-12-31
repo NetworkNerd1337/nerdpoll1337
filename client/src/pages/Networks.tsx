@@ -689,7 +689,7 @@ function NetworkForm({ network, nodes, onClose, onSaved }: { network: Network | 
                 <span>Collect endpoints: the hosts on each switch&apos;s access ports</span>
               </label>
               <p className="muted small">
-                Reads each switch&apos;s forwarding table over SNMP, and the ARP tables for the hosts&apos; IP addresses. Ports with a neighbor, trunks, and
+                Reads each switch&apos;s forwarding table over SNMP, SSH, or gNMI, however the switch is polled, and the ARP and IPv6 neighbor tables for the hosts&apos; IP addresses. Ports with a neighbor, trunks, and
                 port-channels are left out. MAC and IP addresses of people&apos;s computers and phones are personal data in some places: collect them only
                 where you may. Settings says how many are kept and for how long.
               </p>

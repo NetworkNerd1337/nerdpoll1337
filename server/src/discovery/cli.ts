@@ -9,7 +9,7 @@ import { canonicalIp, isLocalOnly, normalizeMac } from "./ip.js";
  * release do not break it. Parsers never throw on odd input.
  */
 
-const MAC_TOKEN = /^(?:[0-9a-f]{4}[.-][0-9a-f]{4}[.-][0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})$/i;
+export const MAC_TOKEN = /^(?:[0-9a-f]{4}[.-][0-9a-f]{4}[.-][0-9a-f]{4}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})$/i;
 
 export function lines(text: string): string[] {
   return text.replace(/\r/g, "").split("\n");
@@ -100,6 +100,92 @@ export function parseJunosTerse(text: string): InterfaceSnapshot[] {
     if (address) addAddress(item, address);
   }
   return [...byName.values()];
+}
+
+/** Comware's words for a link: UP, DOWN, ADM (administratively down), Stby. */
+function comwareLink(item: InterfaceSnapshot, word: string): void {
+  item.adminStatus = /^(?:ADM|\*down)/i.test(word) ? "down" : "up";
+  item.operStatus = /^UP/i.test(word) ? "up" : "down";
+}
+
+/** A port of Comware's `display interface brief` bridge-mode table. type is access, trunk, or hybrid. */
+export type ComwarePort = { interface: string; type: "A" | "T" | "H"; pvid: number };
+
+/**
+ * H3C and HPE Comware `display interface brief`: one table of routed
+ * interfaces (Interface, Link, Protocol, Primary IP, Description) and one of
+ * switch ports (Interface, Link, Speed, Duplex, Type, PVID, Description).
+ * Every port is in one of them, with or without an address.
+ */
+export function parseComwareBrief(text: string): { interfaces: InterfaceSnapshot[]; ports: ComwarePort[] } {
+  const interfaces: InterfaceSnapshot[] = [];
+  const ports: ComwarePort[] = [];
+  let table: "route" | "bridge" | null = null;
+  let description = -1;
+  for (const line of lines(text)) {
+    if (/^Interface\s+Link\s/i.test(line)) {
+      table = /\bPVID\b/i.test(line) ? "bridge" : /\bProtocol\b/i.test(line) ? "route" : null;
+      description = line.search(/Description/i);
+      continue;
+    }
+    if (/^Brief information/i.test(line) || !line.trim()) {
+      table = null;
+      continue;
+    }
+    if (!table || /^\s/.test(line)) continue;
+    const tokens = line.trim().split(/\s+/);
+    if (tokens.length < 3 || !/\d$/.test(tokens[0]!) || !/^(?:UP|DOWN|ADM|Stby)/i.test(tokens[1]!)) continue;
+    const item = blankInterface(interfaces.length + 1, tokens[0]!);
+    comwareLink(item, tokens[1]!);
+    if (description > 0) item.alias = line.slice(description).trim();
+    if (table === "bridge") {
+      const speed = /^(\d+(?:\.\d+)?)([MG])/i.exec(tokens[2]!);
+      if (speed) item.speedMbps = Number(speed[1]) * (speed[2]!.toUpperCase() === "G" ? 1000 : 1);
+      const type = tokens[4]?.toUpperCase();
+      const pvid = Number(tokens[5]);
+      if ((type === "A" || type === "T" || type === "H") && Number.isInteger(pvid)) ports.push({ interface: tokens[0]!, type, pvid });
+    }
+    interfaces.push(item);
+  }
+  return { interfaces, ports };
+}
+
+/** Comware `display link-aggregation verbose`: a block for each aggregate, whose ports are the rows under Local. */
+export function parseComwareAggregation(text: string): BundleMember[] {
+  const out: BundleMember[] = [];
+  let bundle = "";
+  for (const line of lines(text)) {
+    const head = /^\s*Aggregat(?:e|ion) Interface:\s*(\S+)/i.exec(line);
+    if (head) {
+      bundle = head[1]!;
+      continue;
+    }
+    // The ports under Remote are the same ones again, with what the far end says of them.
+    if (/^\s*Remote\b/i.test(line)) bundle = "";
+    const row = /^\s*(\S+?)(?:\([A-Z]+\))?\s+[SUI]\s/.exec(line);
+    if (bundle && row && PORT_TOKEN.test(row[1]!)) out.push({ bundle, member: row[1]! });
+  }
+  return uniqueMembers(out);
+}
+
+/**
+ * Comware 7 `display ip interface brief`, whose VPN instance column follows
+ * the address. A release without the column says nothing of VPN instances.
+ */
+export function parseComwareVpnColumn(text: string): VrfMember[] {
+  const out: VrfMember[] = [];
+  let column = false;
+  for (const line of lines(text)) {
+    if (/^Interface\s/i.test(line)) {
+      column = /\bVPN instance\b/i.test(line);
+      continue;
+    }
+    const tokens = line.trim().split(/\s+/);
+    if (!column || /^\s/.test(line) || tokens.length < 5 || !/^\*?(?:up|down)/i.test(tokens[1]!)) continue;
+    const vrf = vrfName(tokens[4]!);
+    if (!/^-+$/.test(tokens[4]!) && vrf) out.push({ vrf, interface: tokens[0]! });
+  }
+  return vrfMembers(out);
 }
 
 /**

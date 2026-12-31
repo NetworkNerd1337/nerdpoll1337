@@ -314,14 +314,14 @@ describe("endpoint collection", () => {
     expect(test!.ctx.db.all("SELECT * FROM endpoints")).toEqual([]);
   });
 
-  it("refuses endpoint collection without an SNMP credential, and settings out of range", async () => {
+  it("collects endpoints without an SNMP credential too (#302), and refuses settings out of range", async () => {
     const { admin } = await setup({});
     const ssh = await admin.post("/api/credentials").send({ kind: "ssh", name: "SSH", username: "nerdpoll", secrets: { secret: "placeholder-ssh-pass" } });
-    const refused = await admin
+    const created = await admin
       .post("/api/networks")
       .send({ name: "SSH only", targets: SWITCH, sshDiscovery: true, sshCredentialIds: [ssh.body.credential.id], collectEndpoints: true });
-    expect(refused.status).toBe(400);
-    expect(refused.body.error).toMatch(/^collectEndpoints: Endpoints are read over SNMP/);
+    expect(created.status).toBe(201);
+    expect(created.body.network).toMatchObject({ collectEndpoints: true });
     for (const body of [{ endpointsPerDevice: 99 }, { endpointsPerDevice: 50001 }, { endpointRetentionDays: 0 }, { endpointRetentionDays: 366 }, { endpointsPerDevice: 2.5 }]) {
       expect((await admin.put("/api/settings").send(body)).status, JSON.stringify(body)).toBe(400);
     }

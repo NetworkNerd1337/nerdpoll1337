@@ -42,6 +42,7 @@ import { FakeOidc, type FakeOidcMode, type FakeOidcUser } from "./fakeOidc.js";
 import { depthDevices } from "./depthLab.js";
 import { fakeSnmpFactory, syntheticDevice, type FakeAgent } from "./helpers.js";
 import { PLATFORM_DEVICES } from "./platformLab.js";
+import { SSH_DEPTH_DEVICES } from "./sshDepthLab.js";
 
 /** The lab's SNMPv2c community. Any SNMPv3 user and passphrases also answer. */
 export const LAB_COMMUNITY = "placeholder-lab";
@@ -458,7 +459,7 @@ const tcpTable: Record<string, Record<number, "open" | "refused">> = {
 };
 const tableProbe = tableTcpProbe(tcpTable);
 const tcpProbe: TcpProbe = (address, port, timeoutMs) =>
-  port === 22 && !tcpTable[address] && (SSH_DEVICES[address] || PLATFORM_DEVICES[address]) ? Promise.resolve("open") : tableProbe(address, port, timeoutMs);
+  port === 22 && !tcpTable[address] && (SSH_DEVICES[address] || PLATFORM_DEVICES[address] || SSH_DEPTH_DEVICES[address]) ? Promise.resolve("open") : tableProbe(address, port, timeoutMs);
 
 // WAN: two routers with OSPF between them and BGP to an ISP, a third reached
 // by IPv6 BGP and OSPFv3 over link-local addresses, a firewall on a
@@ -671,7 +672,7 @@ const sshRunner: SshRunner = {
     await new Promise((done) => setTimeout(done, 50));
     // The edge platforms (FortiOS, PAN-OS, RouterOS) refuse an unknown command in their own words.
     const device: { hostKey: string; refusal?: string; outputs: Record<string, string> } | undefined =
-      SSH_DEVICES[host] ?? PLATFORM_DEVICES[host];
+      SSH_DEVICES[host] ?? PLATFORM_DEVICES[host] ?? SSH_DEPTH_DEVICES[host];
     if (!device) throw Object.assign(new Error(`connect ECONNREFUSED ${host}:22`), { code: "ECONNREFUSED" });
     if (host === CONFIG) device.outputs["show running-config"] = runningConfig();
     const hostKey = host === EDGE && edgeKeyChanged ? EDGE_OTHER_KEY : device.hostKey;
