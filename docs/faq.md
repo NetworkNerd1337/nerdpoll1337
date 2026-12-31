@@ -17,7 +17,7 @@ Short answers to common questions, with links to the full explanation.
 
 ### What is NerdPoll1337?
 
-A polling engine. It finds devices on your networks with SNMP, SSH, and gNMI, and reads your cloud accounts. It keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
+A polling engine. It finds devices on your networks with SNMP, SSH, and gNMI, reads UniFi and Meraki controllers, and reads your cloud accounts. It keeps an inventory of them, and sends that data to other NetworkNerd1337 apps. The first is NerdGram1337, which turns each network into a diagram. See [Features](features.md).
 
 ### Does it need NerdGram?
 
@@ -47,6 +47,10 @@ In the app, NerdGram is one of the outputs on **Settings & outputs**, beside HTT
 No. **Map** draws any network in NerdPoll itself, or all of them with the hybrid links between them. **Download SVG** saves the drawing. It is view only and lays itself out: you cannot move a device or add a note.
 
 To edit, arrange, and share diagrams, and to keep your edits when the network changes, send them to NerdGram. See [Map](features.md#map) and [Sending diagrams to NerdGram](nerdgram.md).
+
+### Does it read UniFi and Meraki?
+
+Yes, with an API key. NerdPoll asks the UniFi console on your network, or the Meraki dashboard, for its gateways, switches, and access points, and their ports and neighbors. The devices themselves need no SNMP. See [Reading network controllers](controllers.md).
 
 ### Does it scan cloud accounts (AWS, Azure, GCP)?
 

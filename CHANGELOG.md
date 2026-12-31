@@ -19,6 +19,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** Arista MLAG pairs over SSH: the domain, which switch is the primary, the peer link, and the port-channels both share. For a switch polled over SNMP, set **SSH neighbors for SNMP devices** to **Always**. See [Redundancy](docs/discovery.md#redundancy).
 - **Added:** VLANs, VRFs, and port-channels of H3C and HPE Comware, Fortinet, and MikroTik devices polled over SSH alone, and every interface, not only those with an address. A read-only account that is limited to certain commands needs the new ones in [Command sets](docs/discovery.md#command-sets).
 - **Added:** VRRP groups and IS-IS neighbors over gNMI, and the addresses of VLAN interfaces.
+- **Added:** UniFi and Meraki. NerdPoll reads the gateways, switches, and access points of a UniFi console or the Meraki dashboard with an API key: model, version, ports, VLANs, neighbors, wired hosts, and Meraki warm spare pairs. The devices need no SNMP. Add a credential of the new kind, and a network that uses it. See [Reading network controllers](docs/controllers.md).
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30

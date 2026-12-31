@@ -1,10 +1,11 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
+import { isController, type ControllerKind } from "../controllers/products.js";
 import { credentialProtection } from "../crypto/known.js";
 import { httpFail } from "../http.js";
 import type { SecretBox } from "../security/secretBox.js";
 
-export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi";
+export type CredentialKind = "snmp_v2c" | "snmp_v3" | "ssh" | "aws" | "azure" | "gcp" | "gnmi" | ControllerKind;
 export type SnmpLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 export type AuthProtocol = "md5" | "sha" | "sha224" | "sha256" | "sha384" | "sha512";
 export type PrivProtocol = "des" | "aes" | "aes256b" | "aes256r";
@@ -49,6 +50,8 @@ export type CredentialRow = {
   gnmi_server_name: string;
   /** gNMI: 1 to connect without TLS. Off unless an administrator turns it on. */
   gnmi_plaintext: number;
+  /** A controller's address (#305). Its trusted certificate and TLS name are gnmi_ca and gnmi_server_name. */
+  controller_url: string;
   created_at: string;
   updated_at: string;
 };
@@ -75,6 +78,8 @@ export type PublicCredential = {
   projectId: string;
   /** gNMI: how it connects. The certificates are public; the client key is only reported as set (has.privateKey). */
   gnmi: { caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean } | null;
+  /** A controller (#305): its address, the certificate NerdPoll trusts for it, and the name that must be in it. */
+  controller: { url: string; caCertificate: string; tlsServerName: string } | null;
   has: Record<SecretField, boolean>;
   usedBy: { id: number; name: string }[];
   /** For SNMP (#264): how the crypto inventory rates a device that answers to it. Null for any other kind. */
@@ -114,7 +119,8 @@ export type ResolvedCredential =
       passphrase: string | null;
       tlsServerName: string;
       plaintext: boolean;
-    };
+    }
+  | { id: number; name: string; kind: ControllerKind; url: string; apiKey: string; caCertificate: string; tlsServerName: string };
 
 /** undefined keeps the stored value, null clears it, a string replaces it. */
 export type SecretPatch = Partial<Record<SecretField, string | null>>;
@@ -133,6 +139,8 @@ export type CredentialInput = {
   tenantId?: string;
   /** gNMI: how it connects. */
   gnmi?: Partial<{ caCertificate: string; clientCertificate: string; tlsServerName: string; plaintext: boolean }>;
+  /** A controller (#305): its address, a certificate to trust, and the name that must be in it. */
+  controller?: { url: string; caCertificate?: string; tlsServerName?: string };
   secrets: SecretPatch;
 };
 
@@ -186,6 +194,7 @@ export class CredentialStore {
         row.kind === "gnmi"
           ? { caCertificate: row.gnmi_ca, clientCertificate: row.gnmi_client_cert, tlsServerName: row.gnmi_server_name, plaintext: row.gnmi_plaintext === 1 }
           : null,
+      controller: isController(row.kind) ? { url: row.controller_url, caCertificate: row.gnmi_ca, tlsServerName: row.gnmi_server_name } : null,
       has: {
         secret: row.secret_enc !== null,
         authKey: row.auth_key_enc !== null,
@@ -209,8 +218,8 @@ export class CredentialStore {
       const now = nowIso();
       const { lastInsertRowid: id } = this.db.run(
         `INSERT INTO credentials (name, kind, description, username, snmp_level, auth_protocol, priv_protocol, snmp_context, cloud_role_arn,
-           cloud_tenant, gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cloud_tenant, gnmi_ca, gnmi_client_cert, gnmi_server_name, gnmi_plaintext, controller_url, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name,
           input.kind,
@@ -222,10 +231,11 @@ export class CredentialStore {
           input.context ?? "",
           input.roleArn ?? "",
           input.tenantId ?? "",
-          input.gnmi?.caCertificate ?? "",
+          input.gnmi?.caCertificate ?? input.controller?.caCertificate ?? "",
           input.gnmi?.clientCertificate ?? "",
-          input.gnmi?.tlsServerName ?? "",
+          input.gnmi?.tlsServerName ?? input.controller?.tlsServerName ?? "",
           input.gnmi?.plaintext ? 1 : 0,
+          input.controller?.url ?? "",
           now,
           now,
         ],
@@ -245,7 +255,7 @@ export class CredentialStore {
     return this.db.transaction(() => {
       this.db.run(
         `UPDATE credentials SET name = ?, description = ?, username = ?, snmp_level = ?, auth_protocol = ?, priv_protocol = ?,
-           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, gnmi_ca = ?, gnmi_client_cert = ?, gnmi_server_name = ?, gnmi_plaintext = ?,
+           snmp_context = ?, cloud_role_arn = ?, cloud_tenant = ?, gnmi_ca = ?, gnmi_client_cert = ?, gnmi_server_name = ?, gnmi_plaintext = ?, controller_url = ?,
            updated_at = ? WHERE id = ?`,
         [
           input.name,
@@ -257,10 +267,11 @@ export class CredentialStore {
           input.context ?? existing.snmp_context,
           input.roleArn ?? existing.cloud_role_arn,
           input.tenantId ?? existing.cloud_tenant,
-          input.gnmi?.caCertificate ?? existing.gnmi_ca,
+          input.gnmi?.caCertificate ?? input.controller?.caCertificate ?? existing.gnmi_ca,
           input.gnmi?.clientCertificate ?? existing.gnmi_client_cert,
-          input.gnmi?.tlsServerName ?? existing.gnmi_server_name,
+          input.gnmi?.tlsServerName ?? input.controller?.tlsServerName ?? existing.gnmi_server_name,
           input.gnmi?.plaintext === undefined ? existing.gnmi_plaintext : input.gnmi.plaintext ? 1 : 0,
+          input.controller?.url ?? existing.controller_url,
           nowIso(),
           id,
         ],
@@ -349,6 +360,9 @@ export class CredentialStore {
           tlsServerName: row.gnmi_server_name,
           plaintext: row.gnmi_plaintext === 1,
         };
+      case "unifi":
+      case "meraki":
+        return { id, name: row.name, kind: row.kind, url: row.controller_url, apiKey: read("secret") ?? "", caCertificate: row.gnmi_ca, tlsServerName: row.gnmi_server_name };
     }
   }
 }
@@ -387,6 +401,11 @@ function validateComplete(row: CredentialRow): void {
   }
   if (row.kind === "gcp") {
     if (!row.secret_enc || !row.username || !row.cloud_tenant) httpFail("invalid", "secrets.secret: Paste the service account's JSON key file.");
+    return;
+  }
+  if (isController(row.kind)) {
+    if (!row.controller_url) httpFail("invalid", "url: Enter the controller's address.");
+    if (!row.secret_enc) httpFail("invalid", "secrets.secret: Enter the API key.");
     return;
   }
   if (row.kind === "gnmi") {

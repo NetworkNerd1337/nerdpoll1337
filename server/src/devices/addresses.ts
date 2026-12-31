@@ -8,6 +8,7 @@
  * `device_addresses` holds the interfaces' addresses, one row each. Triggers on `interfaces` keep it, so it needs no
  * writer of its own.
  */
+import { CLOUD_SQL } from "./providers.js";
 import type { Database } from "../db/database.js";
 
 /** A device as the holder of an address. interface is the port that has it, or "" for the management address. */
@@ -52,7 +53,7 @@ export function sharedBy(db: Database, networkId: number, address: string): Addr
 /** The polled device that holds an address in any network, as a cloud tunnel's far end: none when two hold it. */
 export function polledHolder(db: Database, address: string): { id: number; name: string } | null {
   const rows = db.all<{ id: number; name: string }>(
-    `SELECT d.id, d.sys_name AS name FROM devices d WHERE d.polled_via NOT IN ('aws', 'azure', 'gcp')
+    `SELECT d.id, d.sys_name AS name FROM devices d WHERE d.polled_via NOT IN ${CLOUD_SQL}
         AND (d.management_ip = ? OR d.id IN (SELECT a.device_id FROM device_addresses a WHERE a.address = ?)) LIMIT 2`,
     [address, address],
   );

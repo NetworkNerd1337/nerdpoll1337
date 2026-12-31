@@ -34,6 +34,7 @@ const neighbor = (deviceId: number, protocol: "cdp" | "lldp", local: string, rem
   remote_chassis_id: "",
   remote_capabilities: "",
   remote_ip_source: "",
+  remote_controller_id: "",
 });
 
 describe("the neighbor text NerdGram reads (#129)", () => {

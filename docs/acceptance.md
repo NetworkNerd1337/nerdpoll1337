@@ -24,6 +24,7 @@ This is the gate before new features: see [Functional gates](developing.md#funct
 - [Networks and scans](#networks-and-scans)
 - [Credentials](#credentials)
 - [Cloud accounts](#cloud-accounts)
+- [Network controllers](#network-controllers)
 - [Hybrid links](#hybrid-links)
 - [Map](#map)
 - [Crypto inventory](#crypto-inventory)
@@ -101,6 +102,7 @@ The lab is the real NerdPoll on `127.0.0.1`, with fakes in place of everything i
 - a fake AWS account behind the AWS seam
 - a fake Azure tenant behind the Azure seam
 - a fake GCP service account behind the GCP seam
+- a fake UniFi console and Meraki dashboard behind the controllers' seam
 - fake gNMI devices behind the gNMI seam
 - a fake NerdGram, which is also a webhook endpoint
 
@@ -146,6 +148,8 @@ Sign in, and scan these targets, with these values:
 | AWS | Account `111122223333`. See [AWS account](#aws-account). |
 | Azure | Subscriptions lab-connectivity and lab-locked. See [Azure tenant](#azure-tenant). |
 | GCP | Projects `lab-network-01` and lab-locked-01. See [GCP projects](#gcp-projects). |
+| UniFi | `https://unifi.example.com`, API key `placeholder-unifi-api-key-0001`. See [Controllers in the lab](#controllers-in-the-lab). |
+| Meraki | API key `placeholder-meraki-api-key-0001`. See [Controllers in the lab](#controllers-in-the-lab). |
 | gNMI | User name `lab-gnmi`, password `placeholder-lab-gnmi`. See [gNMI devices](#gnmi-devices). |
 | NerdGram | `http://127.0.0.1:8796`. The token `placeholder-lab-token` has the read-write scope. `placeholder-lab-readonly` has the read scope, and NerdGram refuses its uploads. |
 | Crypto TLS servers | On `127.0.0.1`, behind the HQ addresses. See [Crypto TLS servers](#crypto-tls-servers). |
@@ -393,6 +397,23 @@ Project `lab-network-01` reads:
 - the VM instances app-gce-1 and app-gce-2
 
 Project lab-locked-01 refuses with `PERMISSION_DENIED`.
+
+### Controllers in the lab
+
+**The UniFi console** has three sites. Two of them use the same addresses.
+
+| Site | Devices |
+| --- | --- |
+| Campus | ug-gw1 (a gateway with two networks), ug-sw1 (a switch with two hosts and the bundle LAG 5), ug-ap1 (an access point), ug-sw2 (offline), and mk-usw1, which also answers SNMP at `203.0.113.177` |
+| Branch 12 | ub-gw1 and ub-sw1 |
+| Warehouse | The key may not read it |
+
+**The Meraki dashboard** has two organizations.
+
+| Organization | Devices |
+| --- | --- |
+| Example Retail | In Store 1: st1-mx1 and st1-mx2 (a warm spare pair), st1-sw1, st1-ap1, and a camera. In Store 2: st2-mx1, which is offline |
+| Example Labs | The key may not read it |
 
 ### gNMI devices
 
@@ -659,7 +680,7 @@ It is scanned three times. The second scan marks age-sw1 stale, and the third re
 | K68 | In **Devices**, gnmi1.example.com has a `gNMI` tag beside its platform (Arista EOS), and br-rtr1 has none.<br>Its page says **Read by** `gNMI (OpenConfig)` and **gNMI** `with Lab gNMI`. It shows vendor Arista, version 4.32.1F, and model DCS-7050SX3-48YC8.<br>**Interfaces (7)** shows:<br>Port-Channel10 with `2 members` and `Trunk 10,20,30-32 · native 1`.<br>Ethernet3 `Member of Port-Channel10`.<br>Ethernet2 `Access 10 (USERS)`.<br>Management1 in VRF MGMT.<br>**VLANs** lists USERS. **Links** has an LLDP link from Ethernet1 to br-rtr1.example.com ge-0/0/2. **Routing peers (2)** shows one Established.<br>The hardware lists serial LAB0000G231 and says `From OpenConfig /components over gNMI at each scan.` | openconfig › OpenConfig from four device families › reads an Arista switch: system, interfaces, switch ports, a LAG, a VRF, BGP, LLDP, and hardware<br>› reads a Cisco IOS XR router answered one entry per update: a subinterface in a VRF, OSPF, and BGP in the VRF<br>› reads a Juniper router answered one container per update, with no hardware<br>› reads a Nokia SR Linux switch<br>scans over gNMI › joins gNMI and SNMP devices by LLDP into one network for consumers |
 | K69 | `SNMP and gNMI` has the target `198.51.100.233`, **Lab v2c**, and gNMI `For devices that do not answer SNMP` on port `57400` with **Lab gNMI**.<br>It scans to 1 device, leaf2.example.com, read by SNMP. Its log never says `over gNMI`, it has no `gNMI` tag, and its page says `with Lab v2c`.<br>**Edit** shows port `57400`. Choosing `First, then SNMP for devices that do not answer gNMI` says `Saved SNMP and gNMI.`<br>The next scan says `gNMI on port 57400 first (1 gNMI credential)` and `198.51.100.233: leaf2.example.com, Nokia SR Linux, over gNMI, 2 interfaces, 1 neighbor.`<br>It is still 1 device with the same page, now tagged `gNMI`. It shows Nokia SR Linux, `v24.10.1`, serial `LAB0000N233`, and **Read by** `gNMI (OpenConfig)` `with Lab gNMI`.<br>Its neighbors include br-sw1.example.com `ge-0/0/46`. | openconfig › scans over gNMI › prefer: a device that does not answer gNMI is read over SNMP<br>› fallback: SNMP first<br>gNMI only for the device SNMP does not answer, and quietly where nothing listens<br>› a device that answers both is read by whichever the mode puts first, and stays one device |
 | K70 | **Map** of `gNMI fabric` draws each device that `GET /api/topology` has for it once: gnmi1 read by `gnmi`, br-rtr1 by `snmp`.<br>It draws each link once. One is the LLDP link between gnmi1.example.com and br-rtr1.example.com.<br>The hover text of gnmi1 starts `gnmi1.example.com: `, and a click opens its page. | openconfig › scans over gNMI › joins gNMI and SNMP devices by LLDP into one network for consumers |
-| K87 | **Add credential** opens seven choices, each with a line on what it is: SNMP v2c, SNMP v3, SSH, gNMI, AWS, Azure, and GCP.<br>Escape closes it, back on its button. **Add SNMP v3** opens that form. | — |
+| K87 | **Add credential** opens nine choices, each with a line on what it is: SNMP v2c, SNMP v3, SSH, gNMI, UniFi, Meraki, AWS, Azure, and GCP.<br>Escape closes it, back on its button. **Add SNMP v3** opens that form. | — |
 | K95 | **Credentials** has **Devices** and **Protection**. Lab v2c is `Unprotected`, with what to use instead, and its count opens **Devices** with as many, marked `Credential: Lab v2c`. A credential that a network lists and no device answers to has an amber `0`.<br>**Edit** and **Delete** say how many devices last answered to it.<br>On core1's page and on its SNMP finding, `Lab v2c` opens **Credentials** at that row. **Export CSV** has the count and the rating.<br>A viewer sees names, kinds, and descriptions, and no links. | attention › the devices of a credential › counts devices for SNMP, SSH, and gNMI, and cloud resources, as the list it opens does<br>rates an SNMP credential as Crypto inventory rates the devices that answer to it<br>exports the count and the rating, and no secret<br>shows a viewer what they saw before: name, kind, and description, and no credential's devices |
 
 ## Cloud accounts
@@ -681,6 +702,17 @@ It is scanned three times. The second scan marks age-sw1 stale, and the third re
 | Q3 | **Scan now** on the GCP network logs the service account it signs in as and the resources found in lab-network-01. It also logs that lab-locked-01 could not be read.<br>The scan completes with **Projects read** and **Resources found**.<br>It shows no private key, tunnel shared secret, or pairing key. | gcp › GCP scans map VPC networks, subnets, peerings, the Cloud Router and its BGP sessions, VPN tunnels, the VLAN attachment, and forwarding rules<br>gcp › GCP scans keep a project's devices when it cannot be read, and fail when none can be read or the key is refused<br>gcp › GCP scans never store, return, or log a tunnel's shared secret, a pairing key, or the private key |
 | Q4 | cr-central's page shows a **Cloud** card with its **Project**, **Region or zone**, BGP AS, and best routes. It lists **Routing peers (3)**, learned by **GCP**, with their states.<br>It has cloud links to its VLAN attachment and its VPC network, and `BGP over IPsec` to ha-vpn-central.<br>ha-vpn-central's page has two `IPsec tunnel` links. tunnel-0 goes to wan-rtr1, which has its peer address `203.0.113.46`, and tunnel-1 goes to branch-peer.<br>prod-network's subnets are interfaces with a **VRF**. It is peered with shared-network and partner-network.<br>ic-vlan-100 has an `Interconnect VLAN 100` link to the customer router. | gcp › GCP scans map VPC networks, subnets, peerings, the Cloud Router and its BGP sessions, VPN tunnels, the VLAN attachment, and forwarding rules |
 | Q5 | **Include VM instances** adds app-gce-1 and app-gce-2 at the next scan. Turning it off removes them at the scan after. | gcp › GCP scans add VM instances only when the network includes them, and remove what is gone |
+
+## Network controllers
+
+See [Reading network controllers](controllers.md).
+
+| ID | Check | Server test |
+| --- | --- | --- |
+| D46 | **Add credential** › **Add UniFi** opens a form with a label on every field. An address with `http://` is refused.<br>Saving lists the credential as `unifi.example.com · API key stored`, never the key. **Edit** with another address asks for the key again.<br>**Test**, then **Run test**, asks for no host. It says `Signed in to UniFi at unifi.example.com. The key can read 3 sites: Campus, Branch 12, Warehouse.`<br>**Add Meraki** has a **Region** instead of an address, and its **Run test** lists 2 organizations. | controllers › controller credentials keeps the key encrypted, never gives it back, and tests it by listing what it can read<br>sends a stored key to no other address |
+| D47 | **Add network** with **Kind** set to **UniFi sites** asks for a **UniFi credential** (only UniFi ones are offered) and optional **Sites** instead of targets and SNMP, and has **Collect endpoints**.<br>With none listed, the saved network shows a UniFi pill and `Every site`. | controllers › the network form's rules takes a credential of the product, and none of a polled network's settings |
+| D48 | With mk-usw1 already polled over SNMP, a scan of the UniFi network completes with **Sites read** `3/3` and **Devices found** `6`. Its log says that Warehouse could not be read, and that `UniFi SNMP already has mk-usw1.example.com.`<br>ug-sw1's page says **Read by** `UniFi controller`, **UniFi site** `Campus`, and its MAC address. It has LLDP links to ug-gw1, ug-ap1, and mk-usw1, which opens the device polled over SNMP, and **Endpoints (2)**. LAG 5 has `2 members`.<br>ub-gw1 and ug-gw1 have the same address, and neither links to the other site. ug-sw2 is unreachable. | controllers › a UniFi network stores the sites' devices, their links, and hosts, and keeps what a site it cannot read has<br>links to a device NerdPoll polls itself instead of storing it twice |
+| D49 | A scan of a Meraki network limited to `Example Retail / Store 1` finds 4 devices, and logs that 1 camera, sensor, or other device was left out.<br>st1-mx1 has **Redundancy** with a warm spare pair and st1-mx2 as the other member. st1-sw1's Port 1 is a trunk with VLANs 1 and 30 to 32, and links to st1-ap1.<br>**Map** draws each of the 4 once. | controllers › a Meraki network stores an organization's networks as sites, with the warm spare pair<br>the Meraki collector reads one network of an organization, and names it with a slash |
 
 ## Hybrid links
 
@@ -1054,7 +1086,7 @@ These rows then stop it, run `node server/dist/index.js rotate-key`, and start i
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K11 | `backup` beside the running server exits 0 with:<br>`Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`<br>`Integrity check: ok.`<br>`Schema: migration 69, the current one.`<br>`Secrets: 4 stored secrets decrypt with the current key.`<br>The file is mode 600, and the output never shows the key.<br>`verify-backup` of it says `The backup is good.` It says the same when the backup comes on standard input (`verify-backup -`).<br>A copy with its pages overwritten fails with `It is damaged; use another backup.`<br>The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>passes a good backup, read from a file or from input, and never changes it<br>fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
+| K11 | `backup` beside the running server exits 0 with:<br>`Wrote backups/nerdpoll-<UTC time>.db in the data folder, and checked it:`<br>`Integrity check: ok.`<br>`Schema: migration 70, the current one.`<br>`Secrets: 4 stored secrets decrypt with the current key.`<br>The file is mode 600, and the output never shows the key.<br>`verify-backup` of it says `The backup is good.` It says the same when the backup comes on standard input (`verify-backup -`).<br>A copy with its pages overwritten fails with `It is damaged; use another backup.`<br>The audit log has `backup.create` with no user, the file name, and `4 stored secrets; checked with the current key`. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>passes a good backup, read from a file or from input, and never changes it<br>fails a damaged file, a file that is not a NerdPoll backup, and one from a newer NerdPoll |
 | K12 | With NerdPoll stopped, an empty data folder gets the key. `verify-backup` of the backup passes there, and the backup becomes its `nerdpoll.db`.<br>NerdPoll starts on it. The admin signs in with an authenticator code, and NerdGram **Test** and **Send test** on `Backup alerts` work.<br>A webhook endpoint added after the backup is not there. Neither is the backup's own `backup.create` entry. | `backup.test.ts` copies a running NerdPoll into a standalone 0600 file in backups/, checks it, and records it<br>fails under another key, says how to check a backup from before a rotation, and lists values it cannot read |
 
 ## Upgrades
@@ -1063,7 +1095,7 @@ These rows then stop it, run `node server/dist/index.js rotate-key`, and start i
 
 | ID | Check | Server test |
 | --- | --- | --- |
-| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 68 newer migrations NerdPoll applies when it starts on it apply cleanly.`<br>It also says `Secrets: 3 stored secrets decrypt with the current key.`<br>NerdPoll starts on it. The admin signs in with the old password and authenticator code.<br>**Devices** lists the 2 devices of `Old HQ`. `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`.<br>**Credentials** lists `Old community` as `SNMP v2c`. NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`<br>The audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it<br>leaves the database as it was before a migration that fails |
+| K15 | `verify-backup` of a copy of the old database says `Schema: migration 1, from an older NerdPoll. The 69 newer migrations NerdPoll applies when it starts on it apply cleanly.`<br>It also says `Secrets: 3 stored secrets decrypt with the current key.`<br>NerdPoll starts on it. The admin signs in with the old password and authenticator code.<br>**Devices** lists the 2 devices of `Old HQ`. `old-core` shows its model, 2 interfaces with `192.0.2.1/24`, and a neighbor that links to `old-dist`.<br>**Credentials** lists `Old community` as `SNMP v2c`. NerdGram **Test** on `Old NerdGram` says `Connected as token "lab" with read-write scope.`<br>The audit log has the old `network.create` entry. | `upgrade.test.ts` upgrades a first-build database to the current schema with every row, value, and secret, and the app works on it<br>leaves the database as it was before a migration that fails |
 | K16 | Once a newer NerdPoll has changed the database, NerdPoll exits 1 at start with:<br>`This database was changed by a newer NerdPoll (migration <n>; this version knows up to <n-1>), so this version does not start on it. Start the newer version, or restore the backup made before the upgrade.`<br>The database is unchanged and holds no server presence.<br>With the database as it was before, NerdPoll starts and the admin signs in. | `upgrade.test.ts` refuses to start on a database a newer NerdPoll has changed, and changes nothing |
 ## Viewers
 

@@ -7,6 +7,10 @@ import { AZURE_NETWORK_TYPES, AZURE_TYPES, type AzureApiFactory } from "../cloud
 import { GCP_LISTS, GCP_NETWORK_LISTS, type GcpApi, type GcpApiFactory, type GcpList } from "../cloud/gcp/api.js";
 import { collectGcp, gcpId, type GcpProjectData } from "../cloud/gcp/collect.js";
 import type { CloudResource } from "../cloud/model.js";
+import { ControllerError, type ControllerGet } from "../controllers/http.js";
+import type { ControllerScope } from "../controllers/model.js";
+import { openController, type ControllerCredential } from "../controllers/open.js";
+import { CONTROLLERS, isController, type ControllerKind } from "../controllers/products.js";
 import type { ChangeStore } from "../changes/store.js";
 import type { CredentialStore, ResolvedCredential } from "../credentials/store.js";
 import { CHANGES_PER_SCAN, describeChange, diffStates, summarizeChanges, type Ageing, type ChangeEvent, type NetworkState } from "../devices/changes.js";
@@ -34,6 +38,10 @@ import { configProblem, type ConfigStore } from "../configs/store.js";
 import { profileFor } from "./sshProfiles.js";
 import { AddressSet, expandTargets, isHostName, parseTargets, PRIVATE_SCOPE } from "./targets.js";
 
+/** What a scan's log calls the devices of each role a controller has. */
+const CONTROLLER_NOUN: Record<string, string> = { firewall: "gateway", switch: "switch", wireless: "access point", router: "cellular gateway", power: "power device" };
+const controllerProblem = (error: unknown) => (error instanceof ControllerError ? error.message : errorSummary(error));
+
 const PROGRESS_INTERVAL_MS = 1000;
 /** How long a scan waits when none of its nodes (#163) is online, before it fails. */
 export const NODE_WAIT_MS = 60_000;
@@ -59,6 +67,8 @@ export type DiscoveryDeps = PollerDeps & {
   awsApi: AwsApiFactory;
   /** Opens Azure Resource Graph for a credential. */
   azureApi: AzureApiFactory;
+  /** Asks a controller (#305). */
+  controllerGet: ControllerGet;
   /** Opens the Compute Engine API for a GCP service account. */
   gcpApi: GcpApiFactory;
   /** Hands a scan's webhook events (#42) to the webhook store. */
@@ -262,8 +272,9 @@ export class DiscoveryService {
     try {
       if (network.kind === "devices") await this.scanNetwork(scan, run, network, log, flush, resuming);
       else {
-        if (resuming) log("A cloud scan reads the account again from the start.");
-        if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
+        if (resuming) log(`A scan of a ${isController(network.kind) ? "controller reads it" : "cloud reads the account"} again from the start.`);
+        if (isController(network.kind)) await this.scanController(scan, run, network, network.kind, log, flush);
+        else if (network.kind === "azure") await this.scanAzure(scan, run, network, log, flush);
         else if (network.kind === "gcp") await this.scanGcp(scan, run, network, log, flush);
         else await this.scanAws(scan, run, network, log, flush);
       }
@@ -331,7 +342,7 @@ export class DiscoveryService {
     // A plain Error's name says nothing.
     if (failure) events.push({ event: "scan.failed", text: `Scan failed: ${failure.replace(/^Error: /, "")}` });
     if (network.kind !== "devices" && (failure || scan.unread.length > 0)) {
-      const where = scan.unread.length > 0 ? `could not read ${scan.unread.join(", ")}` : "could not read the cloud account";
+      const where = scan.unread.length > 0 ? `could not read ${scan.unread.join(", ")}` : (isController(network.kind) ? "could not read the controller" : "could not read the cloud account");
       events.push({ event: "cloud.failing", text: `${network.name}: ${where}. See the scan's log.`, ...(scan.unread.length > 0 ? { subject: scan.unread.join(", ") } : {}) });
     }
     this.deps.notify({ network: { id: network.id, name: network.name }, run: { id: scan.runId, status }, events });
@@ -1074,6 +1085,107 @@ export class DiscoveryService {
   }
 
   /** Sign in to a cloud account with a credential, for the Credentials page. */
+  async testController(credential: ControllerCredential): Promise<CredentialTestResult> {
+    const { name, scope } = CONTROLLERS[credential.kind];
+    try {
+      const scopes = await openController(credential, this.deps.controllerGet).scopes();
+      return {
+        ok: scopes.length > 0,
+        message: `Signed in to ${name} at ${new URL(credential.url).host}. The key can read ${count(scopes.length, scope)}${scopes.length > 0 ? `: ${scopes.slice(0, 20).map((item) => item.name).join(", ")}${scopes.length > 20 ? ", …" : ""}` : ""}.`,
+        details: Object.fromEntries(scopes.slice(0, 50).map((item) => [item.name || item.id, item.id])),
+      };
+    } catch (error) {
+      return { ok: false, message: `${name}: ${controllerProblem(error)}` };
+    }
+  }
+
+  /**
+   * Read a network through its controller (#305): list the sites or organizations the key can read, then read those the
+   * network names, or all of them. One that cannot be read is logged and skipped, and what NerdPoll has of it stays.
+   */
+  private async scanController(scan: ActiveScan, run: ScanRunRow, network: NetworkRow, kind: ControllerKind, log: (line: string) => void, flush: () => void): Promise<void> {
+    const { name, scope: noun } = CONTROLLERS[kind];
+    const credential = network.cloud_credential_id === null ? undefined : this.deps.credentials.resolve(network.cloud_credential_id);
+    if (credential?.kind !== kind) throw new Error(`The network has no ${name} credential. Choose one on the network's form.`);
+    const api = openController(credential as ControllerCredential, this.deps.controllerGet, { stopped: () => scan.cancelled || this.#stopped });
+    log(`Reading ${name} at ${new URL((credential as ControllerCredential).url).host} with ${credential.name}.`);
+    flush();
+    const lines = network.cloud_scope.split("\n").map((line) => line.trim()).filter(Boolean);
+    let scopes: ControllerScope[];
+    let targets: ControllerScope[];
+    try {
+      scopes = await api.scopes();
+      log(`Signed in. The key can read ${count(scopes.length, noun)}.`);
+      targets = scopes;
+      if (lines.length > 0) {
+        const { chosen, unknown } = await api.choose(lines, scopes);
+        targets = chosen;
+        for (const line of unknown) {
+          log(`${line}: could not be read: the key sees no such ${noun}. NerdPoll keeps what it found there before.`);
+          scan.unread.push(line);
+        }
+      }
+    } catch (error) {
+      if (scan.cancelled) return;
+      throw new Error(`${name}: ${controllerProblem(error)}`, { cause: error });
+    }
+    if (targets.length === 0) throw new Error(lines.length > 0 ? `The key can read none of what the network lists.` : `The key can read no ${noun}.`);
+    this.deps.scans.start(run.id, targets.length);
+    const settings = this.deps.settings.get();
+    const endpoints = network.collect_endpoints === 1;
+    const totals = { found: 0, added: 0, offline: 0, endpoints: 0 };
+    const whole: string[] = [];
+    const seen = new Set<string>();
+    const elsewhere = new Map<string, string[]>();
+    let read = 0;
+    let done = 0;
+    for (const target of targets) {
+      if (scan.cancelled || this.#stopped) break;
+      try {
+        const { devices, scopes } = await api.read(target, { endpoints, log });
+        if (scan.cancelled || this.#stopped) break;
+        const stored = this.deps.devices.syncController(devices, {
+          networkId: network.id,
+          runId: run.id,
+          site: network.site,
+          product: kind,
+          // Turned off while the scan ran: store none.
+          endpointCap: endpoints && this.deps.networks.byId(network.id)?.collect_endpoints === 1 ? settings.endpointsPerDevice : null,
+        });
+        read += 1;
+        whole.push(...scopes);
+        for (const device of devices) seen.add(device.id);
+        for (const key of ["found", "added", "offline", "endpoints"] as const) totals[key] += stored[key];
+        for (const item of stored.elsewhere) elsewhere.set(item.network, [...(elsewhere.get(item.network) ?? []), item.name]);
+        const roles = new Map<string, number>();
+        for (const device of devices) roles.set(device.identity.role, (roles.get(device.identity.role) ?? 0) + 1);
+        const parts = [...roles].map(([role, n]) => count(n, CONTROLLER_NOUN[role] ?? "other device", role === "switch" ? "switches" : undefined));
+        log(`${target.name}: ${count(devices.length, "device")}${parts.length > 0 ? ` (${parts.join(", ")})` : ""}${stored.offline > 0 ? `, ${stored.offline} offline` : ""}.`);
+      } catch (error) {
+        if (scan.cancelled) break;
+        if (!(error instanceof ControllerError)) throw error;
+        log(`${target.name}: could not be read: ${error.message} NerdPoll keeps what it found there before.`);
+        scan.unread.push(target.name);
+      }
+      done += 1;
+      this.deps.scans.progress(run.id, { hostsTotal: targets.length, hostsDone: done, devicesFound: totals.found, devicesNew: totals.added });
+      flush();
+    }
+    if (scan.cancelled || this.#stopped) return;
+    if (read === 0) throw new Error(`No ${noun} could be read. See the log for each one's error.`);
+    for (const [where, names] of elsewhere) {
+      log(`${where} already has ${names.slice(0, 10).join(", ")}${names.length > 10 ? `, and ${names.length - 10} more` : ""}. NerdPoll leaves ${names.length === 1 ? "it" : "them"} there, and links to ${names.length === 1 ? "it" : "them"}.`);
+    }
+    if (endpoints) {
+      log(`Endpoints: ${count(totals.endpoints, "endpoint")} on the ports of ${name} devices.`);
+      const pruned = this.deps.devices.pruneEndpoints(settings.endpointRetentionDays);
+      if (pruned > 0) log(`${count(pruned, "endpoint")} not seen for ${count(settings.endpointRetentionDays, "day")} ${pruned === 1 ? "was" : "were"} deleted.`);
+    }
+    const removed = this.deps.devices.removeGoneFromController(network.id, kind, whole, seen);
+    if (removed > 0) log(`${count(removed, "device")} no longer in ${name} ${removed === 1 ? "was" : "were"} removed.`);
+    log(`Done: ${count(read, noun)} of ${targets.length} read, ${count(totals.found, "device")}, ${totals.added} new.`);
+  }
+
   async testCloudCredential(credential: Extract<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>): Promise<CredentialTestResult> {
     if (credential.kind === "gcp") {
       const api = this.deps.gcpApi({ clientEmail: credential.clientEmail, privateKey: credential.privateKey, projectId: credential.projectId });

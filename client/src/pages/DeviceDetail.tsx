@@ -16,6 +16,7 @@ import { GuideLink } from "../components/DocsButton";
 import { IdentifiedAs } from "../components/AiBits";
 import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { del, errorText, get, patch, post, query } from "../lib/api";
+import { CONTROLLERS, isController } from "../lib/controllers";
 import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -47,7 +48,7 @@ type Detail = {
 
 const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", subnet: "Shared subnet" };
 
-const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP" };
+const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP", unifi: "UniFi controller", meraki: "Meraki dashboard" };
 
 /** An interface the Active only switch keeps: up, or with an address. */
 const isActive = (item: DeviceInterface) => item.operStatus === "up" || item.ipv4.length > 0 || item.ipv6.length > 0;
@@ -235,9 +236,17 @@ export function DeviceDetailPage() {
               {READ_BY[device.polledVia] ?? device.polledVia}
               {device.polledNode ? `, by ${device.polledNode}` : ""}
             </dd>
+            {isController(device.polledVia) ? (
+              <>
+                <dt>{device.polledVia === "meraki" ? "Meraki network" : `${CONTROLLERS[device.polledVia].name} site`}</dt>
+                <dd>{device.controllerSite || <Dash />}</dd>
+                <dt>MAC address</dt>
+                <dd className="mono">{device.baseMac || <Dash />}</dd>
+              </>
+            ) : null}
             {isCloud ? null : (
               <>
-                {device.polledVia === "gnmi" ? (
+                {isController(device.polledVia) ? null : device.polledVia === "gnmi" ? (
                   <>
                     <dt>gNMI</dt>
                     <dd>{device.gnmiCredentialName ? <>with {credentialName("gnmi", device.gnmiCredentialName)}</> : <Dash />}</dd>
@@ -369,7 +378,7 @@ export function DeviceDetailPage() {
                     </td>
                     <td>
                       <span className="pill">
-                        {item.protocol.toUpperCase()} · {item.source.toUpperCase()}
+                        {item.protocol.toUpperCase()} · {item.source === "controller" ? "Controller" : item.source.toUpperCase()}
                       </span>
                     </td>
                   </tr>
@@ -525,7 +534,7 @@ export function DeviceDetailPage() {
         </section>
       ) : null}
 
-      {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} /> : null}
+      {device.endpointCount > 0 ? <EndpointsCard deviceId={device.id} count={device.endpointCount} byController={isController(device.polledVia)} /> : null}
 
       <CryptographyCard deviceId={device.id} />
       <CloudTunnelsView deviceId={device.id} compact />
@@ -642,7 +651,7 @@ function HistoryCard({ deviceId, lastSeenAt }: { deviceId: number; lastSeenAt: s
   );
 }
 
-function EndpointsCard({ deviceId, count }: { deviceId: number; count: number }) {
+function EndpointsCard({ deviceId, count, byController }: { deviceId: number; count: number; byController: boolean }) {
   const { data, error } = useLoad(() => get<{ items: Endpoint[] }>(`/devices/${deviceId}/endpoints`), [deviceId, count]);
   const [filter, setFilter] = useState("");
   const items = data?.items ?? [];
@@ -677,8 +686,9 @@ function EndpointsCard({ deviceId, count }: { deviceId: number; count: number })
         </div>
       </div>
       <p className="muted small">
-        Hosts this switch learned on its access ports, with the IP addresses the ARP tables of the network&apos;s routers gave them. Uplinks, trunks, and
-        port-channels are left out.
+        {byController
+          ? "Wired hosts the controller lists on this device's ports, with the IP addresses it knows for them."
+          : "Hosts this switch learned on its access ports, with the IP addresses the ARP tables of the network's routers gave them. Uplinks, trunks, and port-channels are left out."}
       </p>
       <Banner>{error}</Banner>
       <div className="table-wrap">

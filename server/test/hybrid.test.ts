@@ -92,6 +92,10 @@ function device(fields: Partial<DeviceRow> & Pick<DeviceRow, "sys_name" | "polle
     cloud_details: "{}",
     tcp_answer: "",
     stale_since: null,
+    controller_id: "",
+    controller_scope: "",
+    controller_site: "",
+    base_mac: "",
     ...fields,
   };
 }
@@ -128,7 +132,7 @@ function peer(owner: DeviceRow, fields: Partial<RoutingPeerRow> & Pick<RoutingPe
     id: nextId++,
     device_id: owner.id,
     protocol: "bgp",
-    source: owner.polled_via,
+    source: owner.polled_via as RoutingPeerRow["source"],
     local_interface: "",
     local_address: "",
     remote_id: "",

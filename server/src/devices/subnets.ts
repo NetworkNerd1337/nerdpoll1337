@@ -10,6 +10,7 @@
  */
 import { foundHosts, type FoundHost } from "../ai/unknown.js";
 import { vrfKey } from "../consumers/nerdgramPlans.js";
+import { CONTROLLER_SQL } from "../controllers/products.js";
 import type { Database } from "../db/database.js";
 import { intToIpv4, ipFamily, ipv4ToInt, ipv6ToBigInt, isLocalOnly, subnetOf } from "../discovery/ip.js";
 import { storedSwitchport } from "../discovery/vlans.js";
@@ -76,6 +77,14 @@ export type Addressing = { subnets: Built[]; vlans: BuiltVlan[]; duplicates: Bui
 
 type AddressRow = { network_id: number; network_name: string; device_id: number; device: string; site: string; interface: string; vrf: string; address: string | null; prefix: number | null };
 
+/**
+ * The routing domain of an interface: its VRF, or a cloud network's VPC. The sites a controller manages (#305) can use the
+ * same addresses, so when its network has several, each is a domain of its own.
+ */
+const DOMAIN_SQL = `CASE WHEN d.controller_site <> '' AND d.polled_via IN ${CONTROLLER_SQL}
+  AND (SELECT COUNT(DISTINCT s.controller_scope) FROM devices s WHERE s.network_id = d.network_id AND s.polled_via = d.polled_via) > 1
+  THEN d.controller_site || CASE WHEN i.vrf = '' THEN '' ELSE ' / ' || i.vrf END ELSE i.vrf END`;
+
 const SVI = /^(?:vlan|vlanif|vlan-interface|irb)[\s.]*(\d+)$/i;
 
 /** The VLAN a VLAN interface is of, by its name: `Vlan10`, `irb.10`. */
@@ -107,7 +116,7 @@ export const compareCidr = (a: string, b: string): number => {
 
 export function buildAddressing(db: Database): Addressing {
   const addressesOf = (column: "ipv4" | "ipv6") =>
-    `SELECT d.network_id, n.name AS network_name, d.id AS device_id, ${nameSql("d")} AS device, COALESCE(d.site, '') AS site, i.name AS interface, i.vrf, i.if_index,
+    `SELECT d.network_id, n.name AS network_name, d.id AS device_id, ${nameSql("d")} AS device, COALESCE(d.site, '') AS site, i.name AS interface, ${DOMAIN_SQL} AS vrf, i.if_index,
         json_extract(a.value, '$.address') AS address, json_extract(a.value, '$.prefix') AS prefix
        FROM interfaces i JOIN devices d ON d.id = i.device_id JOIN networks n ON n.id = d.network_id, json_each(CASE WHEN json_valid(i.${column}) THEN i.${column} ELSE '[]' END) a
       WHERE i.${column} NOT IN ('', '[]') AND a.type = 'object'`;

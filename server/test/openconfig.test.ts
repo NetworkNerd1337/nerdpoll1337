@@ -324,7 +324,7 @@ describe("gNMI network settings", () => {
       .post("/api/networks")
       .send({ name: "Cloud", kind: "aws", cloudCredentialId: aws.body.credential.id, cloudScope: "us-east-1", gnmiMode: "prefer", gnmiCredentialIds: [gnmiId] });
     expect(refused.status).toBe(400);
-    expect(refused.body.error).toBe("gnmiMode: A cloud network is read through its provider's API, not over gNMI.");
+    expect(refused.body.error).toBe("gnmiMode: Only a network of devices is polled over gNMI.");
   });
 });
 

@@ -428,6 +428,16 @@ describe("NetBox outputs: the sync", () => {
   });
 });
 
+it("syncs the devices a controller manages too, and still none of a cloud's (#305)", async () => {
+  const made = await setup();
+  await scan(made.admin, made.leaves);
+  test!.ctx.db.run("UPDATE devices SET polled_via = 'unifi' WHERE management_ip = '192.0.2.61'");
+  test!.ctx.db.run("UPDATE devices SET polled_via = 'aws' WHERE management_ip = '192.0.2.62'");
+  expect((await made.admin.post(`/api/netbox/${made.id}/sync`).send({})).status).toBeLessThan(300);
+  await test!.ctx.netbox.idle();
+  expect(netbox!.objects("dcim/devices").map((device) => device.name)).toEqual(["leaf1.example.com"]);
+});
+
 type Hooked = { path: string; body: { network: { id: number; name: string } | null; summary: string; events: { event: string; subject?: string; text: string }[] } };
 
 /** A local webhook endpoint that answers 204 and keeps what it is sent. */

@@ -66,7 +66,7 @@ A NerdPoll that is not in a cluster works on its own. Nothing changes until an a
 2. A node reads the device over SNMP, SSH, or gNMI, as the network says, and answers with what it found.
 3. The master compares, stores, and sends it on. Links, changes, and diagrams join devices that different nodes read.
 
-[Crypto scans](crypto.md) are shared the same way. Cloud networks are read by the master, through the provider's API.
+[Crypto scans](crypto.md) are shared the same way. Controllers and cloud networks are read by the master, through their API.
 
 ## What each node needs
 

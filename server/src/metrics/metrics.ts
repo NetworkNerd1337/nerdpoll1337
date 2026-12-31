@@ -171,7 +171,7 @@ export class Metrics {
       }
     }
 
-    out.family("nerdpoll_network_info", "gauge", "Each network and its kind: devices, aws, azure, or gcp.");
+    out.family("nerdpoll_network_info", "gauge", "Each network and its kind: devices, unifi, meraki, aws, azure, or gcp.");
     for (const network of networks) out.sample("nerdpoll_network_info", { network: network.name, kind: network.kind }, 1);
 
     // Devices, from the inventory. A device whose network was deleted has an empty network label.
@@ -245,7 +245,7 @@ export class Metrics {
     // Cloud collection.
     out.family("nerdpoll_cloud_collection_errors_total", "counter", "Cloud scans since NerdPoll started that failed or could not read a region, subscription, or project.");
     for (const network of cloud) out.sample("nerdpoll_cloud_collection_errors_total", { network: network.name, provider: network.kind }, this.#cloudErrors.get(network.key) ?? 0);
-    out.family("nerdpoll_cloud_scopes_unread", "gauge", "Regions, subscriptions, or projects the network's last cloud scan since NerdPoll started could not read.");
+    out.family("nerdpoll_cloud_scopes_unread", "gauge", "Regions, subscriptions, projects, sites, or organizations the network's last cloud or controller scan since NerdPoll started could not read.");
     for (const network of cloud) {
       const unread = this.#scopesUnread.get(network.key);
       if (unread !== undefined) out.sample("nerdpoll_cloud_scopes_unread", { network: network.name, provider: network.kind }, unread);

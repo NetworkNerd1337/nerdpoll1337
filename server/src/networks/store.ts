@@ -1,6 +1,8 @@
 import type { Database } from "../db/database.js";
 import { nowIso } from "../db/database.js";
 import { httpFail } from "../http.js";
+import type { CloudProvider } from "../cloud/model.js";
+import type { ControllerKind } from "../controllers/products.js";
 import type { PortTier } from "../crypto/ports.js";
 
 export type SshMode = "off" | "fallback" | "always";
@@ -8,8 +10,8 @@ export type SshMode = "off" | "fallback" | "always";
 export type GnmiMode = "off" | "fallback" | "prefer";
 /** What a crypto scan covers: the network's discovered devices, or every target address and its devices (#88). */
 export type CryptoScheduleScope = "devices" | "all";
-/** devices: addresses NerdPoll polls. aws: an AWS account NerdPoll reads through its API. */
-export type NetworkKind = "devices" | "aws" | "azure" | "gcp";
+/** devices: addresses NerdPoll polls. A cloud provider or a controller (#305): what NerdPoll reads through its API. */
+export type NetworkKind = "devices" | CloudProvider | ControllerKind;
 
 export type NetworkRow = {
   id: number;
@@ -72,9 +74,9 @@ export type NetworkRow = {
 export type NetworkInput = {
   name: string;
   kind: NetworkKind;
-  /** The cloud credential a cloud network reads with. */
+  /** The credential a cloud network reads its account with, or a controller's network its controller (#305). */
   cloudCredentialId: number | null;
-  /** Regions to read, one per line. */
+  /** What to read, one per line: regions, subscriptions, projects, UniFi sites, or Meraki organizations and networks. */
   cloudScope: string;
   /** Add virtual machines to a cloud network, not only network resources. */
   includeInstances: boolean;

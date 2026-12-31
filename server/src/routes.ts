@@ -11,6 +11,8 @@ import { TAG_FACTS } from "./consumers/nerdgramTags.js";
 import { isControl } from "./consumers/nerdgramCabling.js";
 import type { NerdgramLink } from "./consumers/store.js";
 import type { AppContext } from "./context.js";
+import { CLOUD_PROVIDERS } from "./cloud/model.js";
+import { CONTROLLER_KINDS, CONTROLLERS, isController, type ControllerKind } from "./controllers/products.js";
 import { regionErrors } from "./cloud/aws/regions.js";
 import { subscriptionErrors } from "./cloud/azure/subscriptions.js";
 import { projectErrors } from "./cloud/gcp/projects.js";
@@ -58,7 +60,7 @@ const PageQuery = z
 export const NetworkBody = z
   .object({
     name: z.string().trim().min(1).max(80),
-    kind: z.enum(["devices", "aws", "azure", "gcp"]).default("devices"),
+    kind: z.enum(["devices", ...CLOUD_PROVIDERS, ...CONTROLLER_KINDS]).default("devices"),
     cloudCredentialId: z.number().int().positive().nullable().default(null),
     cloudScope: z.string().max(2000).default(""),
     includeInstances: z.boolean().default(false),
@@ -172,13 +174,13 @@ function cryptoSettings(sent: z.infer<typeof NetworkBody>, existing?: NetworkRow
 function validateNetwork(ctx: AppContext, sent: z.infer<typeof NetworkBody>, existing?: NetworkRow): NetworkInput {
   const body = cryptoSettings(sent, existing);
   validateAgeing(body);
-  if (body.cryptoAllowed && body.kind !== "devices") httpFail("invalid", "cryptoAllowed: A crypto scan reads addresses. A cloud network has none to scan.");
+  if (body.cryptoAllowed && body.kind !== "devices") httpFail("invalid", "cryptoAllowed: A crypto scan reads addresses. Only a network of devices has any.");
   if (body.kind !== "devices") {
-    if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: A cloud network has no addresses a crypto scan reads.");
-    if (body.cryptoUdp) httpFail("invalid", "cryptoUdp: A cloud network has no addresses a crypto scan reads.");
-    if (body.gnmiMode !== "off") httpFail("invalid", "gnmiMode: A cloud network is read through its provider's API, not over gNMI.");
+    if (body.cryptoScheduleEnabled) httpFail("invalid", "cryptoScheduleEnabled: Only a network of devices has addresses a crypto scan reads.");
+    if (body.cryptoUdp) httpFail("invalid", "cryptoUdp: Only a network of devices has addresses a crypto scan reads.");
+    if (body.gnmiMode !== "off") httpFail("invalid", "gnmiMode: Only a network of devices is polled over gNMI.");
     return {
-      ...validateCloudNetwork(ctx, body),
+      ...(isController(body.kind) ? validateControllerNetwork(ctx, body, body.kind) : validateCloudNetwork(ctx, body)),
       cryptoPortTier: "default",
       cryptoCustomPorts: "",
       cryptoScheduleEnabled: false,
@@ -280,6 +282,31 @@ function validateCloudNetwork(ctx: AppContext, body: ReturnType<typeof cryptoSet
     sshMode: "off",
     sshDiscovery: false,
     collectEndpoints: false,
+    configBackups: false,
+    crawlNeighbors: false,
+    crawlScope: "",
+  };
+}
+
+/**
+ * A network read through a controller (#305): a credential of its product, and the sites or organizations to read, where
+ * none means every one the key can read. The controller is asked whether they exist when the network is scanned.
+ */
+function validateControllerNetwork(ctx: AppContext, body: ReturnType<typeof cryptoSettings>, kind: ControllerKind): NetworkInput {
+  const { name, scope: noun } = CONTROLLERS[kind];
+  if (body.cloudCredentialId === null || ctx.credentials.byId(body.cloudCredentialId)?.kind !== kind) httpFail("invalid", `cloudCredentialId: Choose a ${name} credential.`);
+  const scope = [...new Set(body.cloudScope.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+  if (scope.length > 200) httpFail("invalid", `cloudScope: List at most 200 lines, or none for every ${noun}.`);
+  if (body.includeInstances) httpFail("invalid", "includeInstances: Only a cloud network has virtual machines to include.");
+  return {
+    ...body,
+    cloudScope: scope.join("\n"),
+    targets: "",
+    exclusions: "",
+    snmpCredentialIds: [],
+    sshCredentialIds: [],
+    sshMode: "off",
+    sshDiscovery: false,
     configBackups: false,
     crawlNeighbors: false,
     crawlScope: "",

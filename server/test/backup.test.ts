@@ -250,13 +250,14 @@ describe("verify-backup", () => {
       db.exec("DROP INDEX change_events_source; DROP INDEX change_events_key; ALTER TABLE change_events DROP COLUMN source; ALTER TABLE change_events DROP COLUMN crypto_scan_id; ALTER TABLE change_events DROP COLUMN change_key");
       // Migration 66 (operators) needs no undoing: its column went with oidc_settings, and it rebuilds users as they are.
       // Migration 68 also rebuilds routing_peers as it is, with two more protocols allowed.
+      // Migration 70 (controllers) rebuilds credentials, networks, devices, and neighbors from the columns it knows, so its own need no undoing either.
       db.exec("DROP TABLE mib_vendors; DROP TABLE access_points; DROP TABLE redundancy; DROP TABLE spanning_tree");
       // Migrations 65 (the signing request), 64 (configuration rules), 63 (accepted findings), and 62 (webhooks limited to networks and sites).
       db.exec("DROP TABLE config_rule_results; DROP TABLE config_rules; DROP TABLE accepted_findings; DROP TABLE https_request");
       for (const column of ["all_networks", "network_ids", "sites"]) db.exec(`ALTER TABLE webhooks DROP COLUMN ${column}`);
     });
     // A migration after this one that changes a table above must be undone there too.
-    expect(LATEST).toBe(69);
+    expect(LATEST).toBe(70);
     const before = sha256(older);
     const result = await verify(t, older);
     expect(result.code, result.text()).toBe(0);

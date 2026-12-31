@@ -101,7 +101,7 @@ The menu on the left has three sections, and **Settings** under them.
 | | **Checks** | Where the network differs from NerdGram's cable maps and IP plans. It shows once a NerdGram connection exists. See [The Checks page](nerdgram.md#the-checks-page). |
 | **Discovery** | **Networks** | The networks NerdPoll scans |
 | | **Scans** | Every scan, with progress and logs |
-| | **Credentials** | SNMP, SSH, gNMI, and cloud credential sets. Viewers see names and kinds only. |
+| | **Credentials** | SNMP, SSH, gNMI, controller, and cloud credential sets. Viewers see names and kinds only. |
 | | **MIBs & vendors** | OID lookup, loaded MIBs, MIB import, vendor identification |
 | **Cryptography** | **Crypto inventory** | The TLS, SSH, and certificates crypto scans found, and the crypto discovery already knows |
 | | **CBOM** | Every cryptographic asset, the policies, the post-quantum migration plan, its history, and CBOMs from other tools |
@@ -385,8 +385,9 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 
 | Field | What it shows |
 | --- | --- |
-| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
+| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `UniFi controller` or `Meraki dashboard` for one read through its [controller](controllers.md), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
 | Version and credential | The SNMP version and credential that answered. For a device read over gNMI, **gNMI** and the gNMI credential instead. |
+| Controller | For a device read through a controller: its UniFi site or Meraki network, and the MAC address the controller knows it by. |
 | Times | Uptime, and when the device was first seen, last answered, and last polled. |
 | SSH host key | The pinned key. |
 | **TCP** | For a device with **no management access**: the ports that answered the [TCP probe](discovery.md#reachability), such as `22 open, 830 open`. |
@@ -748,7 +749,7 @@ An administrator sets the rules, each network's priority, and how long its data 
 
 ## Networks
 
-**Networks** lists the address ranges and cloud accounts NerdPoll scans.
+**Networks** lists the address ranges, controllers, and cloud accounts NerdPoll scans.
 
 ![The Networks page with four networks, one of them in AWS, with their schedules, device counts, and last scans.](images/networks.png)
 
@@ -774,6 +775,8 @@ A network's **Kind** cannot change once saved:
 | Kind | What the form asks for | More |
 | --- | --- | --- |
 | **Devices (SNMP and SSH)** | Targets, credentials, and how to read the devices, as below | [Discovering networks](discovery.md#2-define-a-network) |
+| **UniFi sites** | A **UniFi credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add a UniFi network](controllers.md#add-a-unifi-network) |
+| **Meraki organizations** | A **Meraki credential**, optional **Organizations and networks** (empty reads every one the key can read), and whether to **Collect endpoints** | [Add a Meraki network](controllers.md#add-a-meraki-network) |
 | **AWS account** | An **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances** | [Add an AWS network](cloud.md#3-add-an-aws-network) |
 | **Azure subscriptions** | An **Azure credential**, optional **Subscriptions** (empty reads every one the credential can read), and whether to **Include virtual machines** | [Add an Azure network](cloud.md#azure-3-add-an-azure-network) |
 | **GCP projects** | A **GCP credential**, the **Projects** to read, and whether to **Include VM instances** | [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network) |
@@ -896,6 +899,8 @@ Open a scan for its counters, its [log](#scan-logs), and what it changed.
 | Network | Counters |
 | --- | --- |
 | Devices | **Addresses probed**, **Devices answered**, **New devices** |
+| UniFi | **Sites read**, **Devices found**, **New devices** |
+| Meraki | **Organizations read** instead of **Sites read** |
 | AWS | **Regions read**, **Resources found**, **New resources** |
 | Azure | **Subscriptions read** instead of **Regions read** |
 | GCP | **Projects read** instead of **Regions read** |
@@ -1018,7 +1023,7 @@ A line above the table counts what matches, such as `4 changes: 1 device found, 
 
 ## Credentials
 
-**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, AWS access keys, Azure service principals, and GCP service accounts.
+**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, UniFi and Meraki API keys, AWS access keys, Azure service principals, and GCP service accounts.
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
@@ -1031,7 +1036,7 @@ A device's page and an SNMP finding name the credential, and the name opens its 
 
 Administrators can:
 
-- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
+- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add UniFi**, **Add Meraki**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
 - **Test** a credential now (below).
 - **Edit** it, or **Delete** it once no network uses it. Both say how many devices last answered to it.
 - **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
@@ -1042,6 +1047,8 @@ What **Test** does depends on the kind:
 | --- | --- |
 | SNMP and SSH | Tries the credential against one device you name. |
 | gNMI | Asks one device you name for its capabilities, on the port you give. |
+| UniFi | Signs in to the console and lists the sites the key can read. |
+| Meraki | Signs in to the dashboard and lists the organizations the key can read. |
 | AWS | Signs in to AWS and shows the account and identity. |
 | Azure | Signs in to Azure and lists the subscriptions it can read. |
 | GCP | Signs in as the service account and counts the VPC networks in its key's project. |

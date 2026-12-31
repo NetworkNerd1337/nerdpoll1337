@@ -354,7 +354,7 @@ function plan(candidates: Candidate[], deps: ImportDeps, matchNetbox: boolean): 
     const site = candidate.netboxSite;
     const linked = matchNetbox && site ? deps.networks.find((network) => network.netboxSite?.connectionId === site.connectionId && network.netboxSite.siteId === site.id) : undefined;
     const existing = linked ?? byName.get(key);
-    if (existing && existing.kind !== "devices") return fail(`${existing.name} is a cloud network. The import changes only networks of devices.`);
+    if (existing && existing.kind !== "devices") return fail(`${existing.name} is not a network of devices. The import changes only those.`);
     // A network that already exists keeps its name, site, description, credentials, and schedule: only its targets
     // follow NetBox. The credentials and schedule chosen for the import are for new networks.
     const fields = existing && site ? { targets: candidate.fields.targets } : candidate.fields;

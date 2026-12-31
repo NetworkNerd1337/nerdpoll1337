@@ -1,5 +1,5 @@
 import { isLocalOnly } from "../discovery/ip.js";
-import { addressesOf, shortName } from "./links.js";
+import { addressesOf, deviceLabel, isPolled } from "./links.js";
 import type { DeclaredLinkRow, DeviceRow, InterfaceRow, RoutingPeerRow } from "./store.js";
 
 /**
@@ -55,11 +55,9 @@ export type HybridInput = {
 
 export type HybridResult = { joins: HybridJoin[]; notes: HybridNote[] };
 
-export const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.polled_via === "snmp" || device.polled_via === "ssh" || device.polled_via === "gnmi";
-
 /** How a device is named in a log line or on the far end of a link. */
 export function hybridName(device: DeviceRow): string {
-  return isPolled(device) ? shortName(device.sys_name) || device.management_ip : device.sys_name || device.cloud_resource_id;
+  return isPolled(device) ? deviceLabel(device) : device.sys_name || device.cloud_resource_id;
 }
 
 const bgpLabel = (as: number | null) => `BGP${as ? ` AS ${as}` : ""}`;

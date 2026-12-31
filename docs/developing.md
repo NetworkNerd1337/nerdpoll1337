@@ -229,6 +229,7 @@ The cloud collectors use the providers' SDKs (approved in issue #9). Each reads 
 
 | Provider | Seam |
 | --- | --- |
+| Network controllers | `ControllerGet` in `server/src/controllers/http.ts` |
 | AWS | `AwsApiFactory` in `server/src/cloud/aws/api.ts` |
 | Azure | `AzureApiFactory` in `server/src/cloud/azure/api.ts` |
 | GCP | `GcpApiFactory` in `server/src/cloud/gcp/api.ts` |

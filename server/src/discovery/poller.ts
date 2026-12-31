@@ -8,6 +8,8 @@
  * A job holds the credentials it needs, and nothing more. They are in memory
  * only while it runs, and never in an answer or a log.
  */
+import type { CloudProvider } from "../cloud/model.js";
+import type { ControllerKind } from "../controllers/products.js";
 import type { CryptoProbe } from "../crypto/probe.js";
 import { CryptoReader, type CryptoAnswer, type CryptoJob } from "../crypto/reader.js";
 import type { ResolvedCredential } from "../credentials/store.js";
@@ -96,7 +98,7 @@ export type ConfigAnswer = {
 export type ResolveJob = { kind: "resolve"; name: string };
 export type ResolveAnswer = { addresses: string[] };
 
-export type DeviceCredential = Exclude<ResolvedCredential, { kind: "aws" | "azure" | "gcp" }>;
+export type DeviceCredential = Exclude<ResolvedCredential, { kind: CloudProvider | ControllerKind }>;
 export type TestJob = { kind: "test"; credential: DeviceCredential; host: string; port?: number; hostKey: string };
 export type CredentialTestResult = { ok: boolean; message: string; details?: Record<string, string> };
 

@@ -30,7 +30,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "sync.failed": "A NerdGram sync fails",
   "feed.failed": "A feed delivery fails",
   "netbox.failed": "A NetBox sync fails, or NetBox refuses objects",
-  "cloud.failing": "A cloud region, subscription, or project cannot be read",
+  "cloud.failing": "A controller, or a cloud region, subscription, or project, cannot be read",
   "crypto.certificate_expiring": "A certificate an endpoint sends comes within the expiry warning, or expires",
   "crypto.drift": "A crypto scan finds weaker cryptography than the scan before: a new algorithm or old version, or an endpoint that no longer meets the policy",
   "cabling.differs": "A cabling check finds a port whose neighbor differs from the NerdGram cable map, and the check before did not",

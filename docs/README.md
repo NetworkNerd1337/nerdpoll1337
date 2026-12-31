@@ -20,6 +20,7 @@ Guides for installing NerdPoll1337, using it, and working on it. They ship with 
 | --- | --- |
 | [Features](features.md) | A tour of every screen |
 | [Discovering networks](discovery.md) | Credentials, targets, SNMP, SSH, gNMI, neighbors, schedules, MIBs, and what a scan reads |
+| [Reading network controllers](controllers.md) | UniFi and Meraki: the API key each needs, what is read, and how it maps |
 | [Reading cloud accounts](cloud.md) | AWS, Azure, and GCP: the read-only access each needs, what is read, and how it maps |
 | [Crypto inventory](crypto.md) | Allow and run crypto scans, read the findings, and what a scan sends |
 | [Configurations](configurations.md) | Search every configuration backup, and check devices against your own rules |
@@ -113,6 +114,7 @@ One sentence that says what the page is.
 | A setting | [Configuration](configuration.md) |
 | Something you do on a screen | [Features](features.md), with the detail on the topic's page |
 | A new discovery source | [Discovering networks](discovery.md) |
+| A controller | [Reading network controllers](controllers.md) |
 | A cloud source | [Reading cloud accounts](cloud.md) |
 | An output to another tool | [Using NerdPoll with other tools](integrations.md), or its own page if it is as large as [NerdGram's](nerdgram.md) |
 | A problem and its fix | [Troubleshooting](troubleshooting.md) |

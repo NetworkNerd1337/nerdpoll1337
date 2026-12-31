@@ -32,6 +32,7 @@ import { HostKeyMismatchError, type SshRunner } from "../src/discovery/ssh.js";
 import { SecretBox } from "../src/security/secretBox.js";
 import { fakeAwsFactory, labAwsAccount } from "./fakeAws.js";
 import { fakeAzureFactory, labAzureTenant } from "./fakeAzure.js";
+import { fakeControllers } from "./fakeControllers.js";
 import { fakeGcpFactory, labGcpAccount } from "./fakeGcp.js";
 import { careful, FakeAi } from "./fakeAi.js";
 import { startCryptoLab } from "./cryptoLab.js";
@@ -742,6 +743,8 @@ const awsApi = fakeAwsFactory([labAwsAccount()]);
 const azureApi = fakeAzureFactory([labAzureTenant()]);
 // GCP: one service account (see fakeGcp.ts), which signs in with any RSA key. lab-network-01 reads; lab-locked-01 refuses.
 const gcpApi = fakeGcpFactory([labGcpAccount()]);
+// A UniFi console and the Meraki dashboard (see fakeControllers.ts).
+const controllerGet = fakeControllers().get;
 // Crypto scans (#88): TLS servers on 127.0.0.1 answer for HQ's devices (see cryptoLab.ts); every other address answers nothing.
 const cryptoLab = await startCryptoLab();
 // gNMI (#155): fake gNMI devices on 127.0.0.1 answer for 198.51.100.231 (TLS) and 198.51.100.232 (plain text); see gnmiLab.ts.
@@ -765,6 +768,7 @@ const ctx = createContext(config, db, new SecretBox(Buffer.alloc(32, 11)), {
   awsApi,
   azureApi,
   gcpApi,
+  controllerGet,
   aiApi: httpAiFactory({ hosts: { anthropic: `${LAB_AI}/ai-cloud/anthropic`, openai: `${LAB_AI}/ai-cloud/openai`, xai: `${LAB_AI}/ai-cloud/xai` } }),
 });
 await ctx.users.ensureBuiltinAdmin(dataDir, LAB_ADMIN_PASSWORD);
@@ -1051,6 +1055,7 @@ const server = createApp(ctx).listen(port, "127.0.0.1", () => {
   console.log(`AWS: a fake account; regions us-east-1 (reads) and eu-west-1 (refuses). Access key: see docs/acceptance.md.`);
   console.log(`Azure: a fake tenant; subscriptions lab-connectivity (reads) and lab-locked (refuses). Service principal: see docs/acceptance.md.`);
   console.log(`GCP: a fake service account; projects lab-network-01 (reads) and lab-locked-01 (refuses). Key file: see docs/acceptance.md.`);
+  console.log(`Controllers: a fake UniFi console at https://unifi.example.com, and the Meraki dashboard. API keys: see docs/acceptance.md.`);
   console.log(`Crypto scans: TLS on HQ's core1, dist1, access1, fw1, and ups1, and on app1 (198.51.100.40) on a default, an extended, and a custom port (local TLS servers; see server/test/cryptoLab.ts).`);
   console.log(`gNMI: 198.51.100.231:9339 over TLS (its CA at /lab/gnmi/ca on the fake NerdGram) 198.51.100.232:57400 in plain text, and 198.51.100.233:57400 over TLS, which answers SNMP too (local gNMI servers; see server/test/gnmiLab.ts).`);
   console.log(`Fake NerdGram on http://127.0.0.1:${nerdgramPort}, a webhook endpoint at /hook/ok (204), /hook/fail (500), /hook/redirect (302), a feed receiver at /feed/ok (204), /feed/fail (500), a fake NetBox at /netbox, and an OpenID Connect provider at /oidc.`);

@@ -3,7 +3,9 @@ import { Router } from "express";
 import ssh2 from "ssh2";
 import { z } from "zod";
 import { requireAdmin } from "../auth/middleware.js";
+import { isControllerCredential } from "../controllers/open.js";
 import { NodeLostError } from "../cluster/work.js";
+import { MERAKI_HOSTS } from "../controllers/products.js";
 import type { AppContext } from "../context.js";
 import { httpFail, parseWith, route } from "../http.js";
 import { parseGcpKey } from "../cloud/gcp/key.js";
@@ -164,6 +166,50 @@ const certificates = (label: string) =>
     .transform((value) => value.trim())
     .optional();
 
+const tlsName = z
+  .string()
+  .trim()
+  .max(253)
+  .regex(/^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|[0-9A-Fa-f:.]+)?$/, "The TLS name is a host name such as core1.example.com, an IP address, or empty.")
+  .optional();
+
+/** An API key sent in a header: printable, without a space. */
+const apiKey = z
+  .object({
+    secret: z.union([z.null(), z.string().trim().min(16, "The API key is longer than that.").max(512).regex(/^[\x21-\x7e]+$/, "The API key has no spaces.")]).optional(),
+  })
+  .strict()
+  .default({});
+
+/** The address of a controller: HTTPS, a host, and a port when it is not 443. A path or a user name in it is refused. */
+const controllerUrl = z
+  .string()
+  .trim()
+  .max(300)
+  .transform((value, context) => {
+    let url: URL | null;
+    try {
+      url = new URL(/^[a-z]+:\/\//i.test(value) ? value : `https://${value}`);
+    } catch {
+      url = null;
+    }
+    if (!url || url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      context.addIssue({ code: "custom", message: "Enter the address alone, such as https://unifi.example.com or https://192.0.2.10:8443. It must use HTTPS." });
+      return z.NEVER;
+    }
+    return url.origin;
+  });
+
+/** UniFi (#305): a console's address and an API key made on it. */
+const Unifi = Base.extend({ kind: z.literal("unifi"), url: controllerUrl, caCertificate: certificates("The certificate"), tlsServerName: tlsName, secrets: apiKey }).strict();
+
+/** Meraki (#306): a dashboard API key, and the region's host it is for. */
+const Meraki = Base.extend({
+  kind: z.literal("meraki"),
+  url: controllerUrl.refine((url) => MERAKI_HOSTS.some((host) => url === `https://${host}`), `Choose one of ${MERAKI_HOSTS.join(", ")}.`).default(`https://${MERAKI_HOSTS[0]}`),
+  secrets: apiKey,
+}).strict();
+
 /**
  * gNMI (#155): a user name and password sent as gRPC metadata, mutual TLS with a client certificate and key, or both.
  * TLS is on and checks the device's certificate unless plaintext is true; nothing turns that check off.
@@ -173,12 +219,7 @@ const Gnmi = Base.extend({
   username: printable(64, "The user name").optional(),
   caCertificate: certificates("The CA certificate"),
   clientCertificate: certificates("The client certificate"),
-  tlsServerName: z
-    .string()
-    .trim()
-    .max(253)
-    .regex(/^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|[0-9A-Fa-f:.]+)?$/, "The TLS name is a host name such as core1.example.com, an IP address, or empty.")
-    .optional(),
+  tlsServerName: tlsName,
   plaintext: z.boolean().optional(),
   secrets: z
     .object({
@@ -190,7 +231,7 @@ const Gnmi = Base.extend({
     .default({}),
 }).strict();
 
-export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi]);
+export const CredentialBody = z.discriminatedUnion("kind", [SnmpV2c, SnmpV3, Ssh, Aws, Azure, Gcp, Gnmi, Unifi, Meraki]);
 const IdParam = z.coerce.number().int().positive();
 /** host is the device to try; a cloud credential needs none. */
 /** How long a test on another node may take: longer than any one protocol's own limit. */
@@ -202,6 +243,8 @@ function toInput(body: z.infer<typeof CredentialBody>): CredentialInput {
   if (body.kind === "snmp_v2c") return { ...base, secrets: body.secrets };
   if (body.kind === "aws") return { ...base, username: body.username, roleArn: body.roleArn, secrets: body.secrets };
   if (body.kind === "azure") return { ...base, username: body.username, tenantId: body.tenantId, secrets: body.secrets };
+  if (body.kind === "unifi") return { ...base, controller: { url: body.url, caCertificate: body.caCertificate, tlsServerName: body.tlsServerName }, secrets: body.secrets };
+  if (body.kind === "meraki") return { ...base, controller: { url: body.url }, secrets: body.secrets };
   if (body.kind === "gcp") {
     const file = body.secrets.secret;
     if (typeof file !== "string") return { ...base, secrets: { secret: file } };
@@ -311,6 +354,10 @@ export function credentialRoutes(ctx: AppContext): Router {
       const body = parseWith(CredentialBody, req.body);
       if (body.kind !== existing.kind) httpFail("invalid", "kind: A credential's kind cannot change. Create a new one instead.");
       const input = toInput(body);
+      // A stored key goes only to the controller it was entered for: another address needs the key again.
+      if (input.controller && input.controller.url !== existing.controller_url && typeof input.secrets.secret !== "string") {
+        httpFail("invalid", "secrets.secret: Enter the API key again. NerdPoll does not send a stored key to another address.");
+      }
       const row = ctx.credentials.update(id, input);
       const changedSecrets = Object.entries(input.secrets)
         .filter(([, value]) => value !== undefined)
@@ -342,6 +389,11 @@ export function credentialRoutes(ctx: AppContext): Router {
       if (credential.kind === "aws" || credential.kind === "azure" || credential.kind === "gcp") {
         ctx.audit.record(req, "credential.test", credential.name, { aws: "AWS", azure: "Azure", gcp: "GCP" }[credential.kind]);
         res.json(await ctx.discovery.testCloudCredential(credential));
+        return;
+      }
+      if (isControllerCredential(credential)) {
+        ctx.audit.record(req, "credential.test", credential.name, new URL(credential.url).host);
+        res.json(await ctx.discovery.testController(credential));
         return;
       }
       if (!body.host) httpFail("invalid", "host: Enter the device address or host name to test against.");

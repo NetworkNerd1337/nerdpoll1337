@@ -4,7 +4,7 @@ How NerdPoll finds devices with SNMP and SSH, what you set up for it, and what e
 
 [Back to the documentation index](README.md)
 
-Administrators set up credentials and networks. Everyone can browse the results. Cloud accounts are read through the provider's API instead: see [Reading cloud accounts](cloud.md) for AWS, Azure, and GCP.
+Administrators set up credentials and networks. Everyone can browse the results. Controllers and cloud accounts are read through their API instead: see [Reading network controllers](controllers.md) and [Reading cloud accounts](cloud.md) for AWS, Azure, and GCP.
 
 ## Contents
 
@@ -189,7 +189,7 @@ Open **Networks**, then **Add network**. A network is a set of targets, the cred
 | Field | What it does |
 | --- | --- |
 | **Name** | A unique label, up to 80 characters. NerdGram uses it for the diagram's file name. |
-| **Kind** | **Devices (SNMP and SSH)**, or a [cloud account](cloud.md). Fixed once the network is saved. |
+| **Kind** | **Devices (SNMP and SSH)**, a [controller](controllers.md), or a [cloud account](cloud.md). Fixed once the network is saved. |
 | **Site** | Given to devices found here, up to 80 characters. Shown in NerdGram. |
 | **Description** | Free text for people, up to 1,000 characters. |
 
