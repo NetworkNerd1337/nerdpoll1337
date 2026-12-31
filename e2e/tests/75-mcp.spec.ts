@@ -140,7 +140,7 @@ test("K65 a viewer token talks MCP: it initializes, lists only tools that read, 
   const tools = (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, session)).body!.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
   expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_overview", "search_devices", "find_address", "list_interfaces", "get_config_backup", "crypto_findings"]));
   expect(tools.filter((tool) => /^(list_audit_log|list_outputs|start_|delete_)/.test(tool.name))).toEqual([]);
-  expect((await (await open(token, "?groups=scans")).tools()).map((tool) => tool.name)).toEqual(["list_scans", "get_scan", "get_scan_log", "estimate_scan", "get_cluster", "list_polling_agents"]);
+  expect((await (await open(token, "?groups=scans")).tools()).map((tool) => tool.name)).toEqual(["list_scans", "get_scan", "get_scan_log", "estimate_scan", "get_cluster", "get_cluster_node", "list_polling_agents"]);
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   // search_devices answers what the Devices list shows for core1.

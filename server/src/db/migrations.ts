@@ -2088,4 +2088,22 @@ ALTER TABLE new_redundancy RENAME TO redundancy;
 CREATE INDEX redundancy_device ON redundancy (device_id);
 `,
   },
+  {
+    id: 70,
+    name: "facts and history of cluster nodes",
+    sql: `
+-- What each node last said about itself (#314), as JSON. Empty until it did.
+ALTER TABLE cluster_nodes ADD COLUMN facts TEXT NOT NULL DEFAULT '';
+
+-- What happened to each node of the cluster (#314). It goes with the node.
+CREATE TABLE cluster_events (
+  id INTEGER PRIMARY KEY,
+  node_id TEXT NOT NULL REFERENCES cluster_nodes (id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX cluster_events_node ON cluster_events (node_id, id);
+`,
+  },
 ];

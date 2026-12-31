@@ -16,11 +16,14 @@ Run several NerdPolls as one: a master with the inventory, an HA master with a c
   - [One inside a switch](#one-inside-a-switch)
 - [Choose which nodes poll a network](#choose-which-nodes-poll-a-network)
 - [Add an HA master](#add-an-ha-master)
+  - [Compare the copies, or copy again](#compare-the-copies-or-copy-again)
   - [When the HA master takes over](#when-the-ha-master-takes-over)
   - [Switch over for planned work](#switch-over-for-planned-work)
   - [Two masters at once](#two-masters-at-once)
 - [When a node goes away](#when-a-node-goes-away)
 - [The Cluster page](#the-cluster-page)
+  - [The picture of the cluster](#the-picture-of-the-cluster)
+  - [The page of a node](#the-page-of-a-node)
 - [What a slave can do](#what-a-slave-can-do)
 - [What the HA master can do](#what-the-ha-master-can-do)
 - [Replace a slave](#replace-a-slave)
@@ -211,9 +214,16 @@ If you set the key with `NERDPOLL_SECRET_KEY`, set the same one on both masters.
 | State | What it means |
 | --- | --- |
 | **In step** | The copy is about a second behind. |
-| **Copying** | It takes a whole copy, at first and after a restart of the master. |
+| **Copying** | It takes a whole copy: at first, after a restart of the master, and when you choose **Copy again**. |
 | How far it is behind | Changes are waiting to be copied. |
 | **Not connected** | The HA master is not connected to the master. |
+
+### Compare the copies, or copy again
+
+Both are under **High availability** on the master.
+
+- **Compare the copies** checks every table on both masters, row by row, at the same moment. Work goes on meanwhile. It says that they are the same, or which tables differ and how many rows each side has. The two may differ in when someone last signed in or used an API token, because each master counts that itself.
+- **Copy again** replaces the whole copy on the HA master with a new one. Use it when a comparison finds a difference, or when the copy does not catch up. Scans go on, but the HA master cannot take over until it is done. It is also on the HA master's own Cluster page.
 
 ### When the HA master takes over
 
@@ -291,7 +301,7 @@ A network that no node polls fails its scans until you choose another node. The 
 
 ## The Cluster page
 
-On the master, the page draws the masters above the slaves. Each node shows:
+On either master, the page has a [picture of the cluster](#the-picture-of-the-cluster), then a tile for each node: the masters first, then the slaves. A tile shows:
 
 - its state and version;
 - the address it connects from, and when it was last heard;
@@ -306,9 +316,39 @@ On the master, the page draws the masters above the slaves. Each node shows:
 
 A slave that does not reach the HA master, while the master does, says so on its tile. After a takeover it could not follow.
 
-On a slave, the page shows its master, whether it is connected, when it last had contact, and how many reads it has under way. When it is not connected, the page says why. A slave that loses its master keeps trying, and comes back by itself.
+On a slave, the page shows its master, a picture of its connections, whether it is connected, when it last had contact, and how many reads it has under way. When it is not connected, the page says why. A slave that loses its master keeps trying, and comes back by itself.
 
-Every signed-in user can see the page. Only administrators can change anything on it, and never with an [API token](api.md#what-a-token-cannot-do).
+Every signed-in user can see the page. Only administrators can change anything on it. Of these changes, an [API token](api.md#what-a-token-cannot-do) can only switch over.
+
+### The picture of the cluster
+
+Each node is drawn as what it is: a master as a server tower, a slave as a small appliance, and a polling agent as a switch. The connections are as they are now:
+
+| Connection | What it means |
+| --- | --- |
+| **Works for** | From a slave to its master. The marks on it move faster while the slave reads. |
+| **Copies** | From the master to the HA master. |
+| **Ready for a takeover** | The slave also reaches the HA master, so it can follow after a takeover. |
+| **Not connected** | One side does not answer the other. |
+
+- **Turn and zoom:** drag to turn the 3-D view, or to move the 2-D one. Hold Ctrl or ⌘ and scroll, or pinch, to zoom. On a keyboard, use the arrow keys, **+**, **−**, and **0**.
+- **See more:** choose a node or a connection. Its state, address, version, and how fast it answers show beside the picture, and the rest steps back.
+- **What it shows:** **Paths to the HA master** and **Movement** turn those on and off. The browser remembers both, and the view.
+
+What is wrong is also listed in words beside the picture.
+
+### The page of a node
+
+Choose a node's name on its tile to open its page. On either master, it shows:
+
+- **Now:** what it is doing, how long it has run, and how many reads it has done since it started.
+- **What it runs on:** a container, a machine, or a switch, with its system, processor, memory, and versions.
+- **Addresses:** every IP address of the node, by interface, and the one it connects from. In a container, these are the container's own.
+- **Connections** to the other nodes, and the **networks it polls**.
+- **Latest warnings and errors** from its log since it started, for administrators. Secrets are left out of them, as they are of the log.
+- **History in the cluster:** when it joined, started, stopped answering, came back, and changed its name, version, or role. The last 200 are kept.
+
+A node tells this about itself when it connects. One that runs an older version shows less until it is updated.
 
 ## What a slave can do
 
@@ -455,6 +495,7 @@ The slaves come back by themselves, also when the backup is from before a takeov
 What crosses these connections:
 
 - **To a slave:** the credentials for a job. They stay in its memory while the job runs, and are never written to its disk.
+- **From a slave:** what it reads, its own addresses and system, and its latest warnings and errors.
 - **To the HA master:** the database and its key. They go to that one node, over the same connection and nowhere else.
 
 See [Security](security.md#distributed-nodes) for more on what crosses the network, and [Troubleshooting](troubleshooting.md#cluster) for what to check when a node does not join.

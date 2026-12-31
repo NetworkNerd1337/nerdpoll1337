@@ -50,7 +50,7 @@ describe("an HA master", () => {
     expect(joined.status, JSON.stringify(joined.body)).toBe(200);
     expect(joined.body).toMatchObject({ role: "standby", node: { name: "poller2" }, master: { name: "poller1" }, listener: { open: true } });
     await inStep(first, second);
-    expect((await status(first)).ha).toEqual({ autoTakeover: true, standby: "poller2", copy: "in_step", behindSeconds: 0, problem: "", takeover: null });
+    expect((await status(first)).ha).toEqual({ autoTakeover: true, standby: "poller2", copy: "in_step", behindSeconds: 0, problem: "", takeover: null, comparison: { running: false, at: null, tables: 0, rows: 0, differ: [], problem: "" } });
     const shown = (await status(first)).nodes.map(({ name, role: kind, active, state }) => ({ name, kind, active, state }));
     expect(shown).toEqual([
       { name: "poller1", kind: "master", active: true, state: "online" },

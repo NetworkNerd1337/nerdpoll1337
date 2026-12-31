@@ -14,6 +14,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** spanning tree over SNMP. A switch's page names the root and lists the ports it blocks, and the Map marks a blocked link at the end that blocks it. A new root, or a port that starts or stops blocking, is a change in the history. See [Spanning tree](docs/discovery.md#spanning-tree).
 - **Added:** Cisco vPC pairs: the domain, which switch is the primary, the peer link, and the port-channels both share. They are where other redundancy is. See [Redundancy](docs/discovery.md#redundancy).
 - **Added:** IPv6 neighbor tables over SNMP. A host with only an IPv6 address has it in the endpoints, and the crawl can find a neighbor by it.
+- **Added:** an interactive picture of a cluster on the **Cluster** page, in 3-D and 2-D: each node as the device it is, and every connection as it is now. Turn it, zoom it, and choose a node or a connection to see more. See [The picture of the cluster](docs/distributed.md#the-picture-of-the-cluster).
+- **Added:** a page for each node of a cluster, with all its IP addresses, what it runs on, how long it has run, its latest warnings and errors, and its history in the cluster. See [The page of a node](docs/distributed.md#the-page-of-a-node).
+- **Added:** **Compare the copies** and **Copy again** for the two masters of a cluster. The first says whether the HA master's copy is the same as the master's, and the second makes a whole new one. See [Compare the copies, or copy again](docs/distributed.md#compare-the-copies-or-copy-again).
+- **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30

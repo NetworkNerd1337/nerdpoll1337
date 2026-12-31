@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { AgentsCard } from "../components/AgentsCard";
+import { ClusterFabric } from "../components/ClusterFabric";
 import { HttpsCard } from "../components/HttpsCard";
+import { NodeGlyph } from "../components/NodeGlyph";
 import { Banner, ConfirmButton, CopyButton, Dash, DownloadLink, Empty, Field, Modal, PageHead, Pager, useBusy, When } from "../components/ui";
 import { del, errorText, get, patch, post, put } from "../lib/api";
 import { replaceInDocker, replaceOnSwitch } from "../lib/agents";
-import { NODE_STATE, contactText, copyText, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
+import { NODE_STATE, comparisonText, contactText, copyQuestion, copyText, dockerMaster, dockerSlave, haNote, jobsText, nowText, onlineText, removeQuestion, roleText, skewText, tokenIsForMaster } from "../lib/cluster";
 import { usePaged } from "../lib/paging";
 import { useSession } from "../lib/session";
 import type { AgentFile, ClusterNode, ClusterStatus } from "../lib/types";
@@ -271,8 +274,9 @@ function Slave({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; i
         </div>
       </dl>
       {!master.reachable && !master.removed && master.error ? <Banner>{`${master.error} This node keeps trying.`}</Banner> : null}
+      {master.removed || status.masters.length === 0 ? null : <ClusterFabric status={status} />}
       {isAdmin ? (
-        <div className="form-actions">
+        <div className="form-actions cluster-actions">
           <ConfirmButton
             label="Leave the cluster"
             className="btn btn-danger"
@@ -363,6 +367,15 @@ function Standby({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus;
             />
             {master.removed ? null : (
               <ConfirmButton
+                label="Copy again"
+                className="btn"
+                disabled={!master.reachable || ha.copy === "copying"}
+                question={copyQuestion(name, master.name)}
+                onConfirm={() => act("/cluster/copy", `${name} takes a whole new copy now.`)}
+              />
+            )}
+            {master.removed ? null : (
+              <ConfirmButton
                 label="Take over"
                 className="btn btn-primary"
                 disabled={master.reachable || ha.copy === "copying"}
@@ -377,8 +390,9 @@ function Standby({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus;
       {status.nodes.length ? (
         <section className="card" aria-labelledby="cluster-name">
           <h2 id="cluster-name">{status.cluster?.name}</h2>
-          <p className="muted small cluster-sub">The nodes, as this one sees them.</p>
-          <Tree nodes={status.nodes} tile={(node) => <NodeTile key={node.id} node={node} actions={null} />} empty="No slave yet." />
+          <p className="muted small cluster-sub">The nodes and their connections, as {master.name} last told this one.</p>
+          <ClusterFabric status={status} />
+          <NodeList nodes={status.nodes} tile={(node) => <NodeTile key={node.id} node={node} actions={null} />} empty="No slave yet." />
         </section>
       ) : null}
     </>
@@ -431,6 +445,7 @@ function HaCard({ status, isAdmin, canAdd, onAdd, act }: { status: ClusterStatus
       </div>
       {ha.problem ? <Banner kind="warn">{ha.problem}</Banner> : null}
       {note ? <p className="muted small cluster-ha-note">{note}</p> : null}
+      <Comparison ha={ha} />
       <label className="check cluster-auto">
         <input
           type="checkbox"
@@ -446,7 +461,17 @@ function HaCard({ status, isAdmin, canAdd, onAdd, act }: { status: ClusterStatus
         </span>
       </label>
       {isAdmin ? (
-        <div className="form-actions">
+        <div className="form-actions cluster-actions">
+          <button type="button" className="btn" disabled={ha.copy !== "in_step" || ha.comparison?.running} onClick={() => void act(() => post<ClusterStatus>("/cluster/compare"), `Comparing the copy on ${ha.standby} with this one.`)}>
+            {ha.comparison?.running ? "Comparing…" : "Compare the copies"}
+          </button>
+          <ConfirmButton
+            label="Copy again"
+            className="btn"
+            disabled={ha.copy === "offline" || ha.copy === "copying"}
+            question={copyQuestion(ha.standby, name)}
+            onConfirm={() => act(() => post<ClusterStatus>("/cluster/copy"), `${ha.standby} takes a whole new copy now.`)}
+          />
           <ConfirmButton
             label="Switch over"
             className="btn"
@@ -460,28 +485,60 @@ function HaCard({ status, isAdmin, canAdd, onAdd, act }: { status: ClusterStatus
   );
 }
 
-/** The masters over the slaves. */
-function Tree({ nodes, tile, empty }: { nodes: ClusterNode[]; tile: (node: ClusterNode) => ReactNode; empty: string }) {
+/** What the last comparison of the two copies found (#313). */
+function Comparison({ ha }: { ha: NonNullable<ClusterStatus["ha"]> }) {
+  const found = ha.comparison;
+  if (!found || (!found.running && !found.at)) return null;
+  const { kind, text } = comparisonText(found, ha.standby);
+  return (
+    <div className={`cluster-compared cluster-compared-${kind}`} role="status">
+      <div className="cluster-compared-head">
+        <strong>{text}</strong>
+        {found.running ? null : (
+          <span className="muted small">
+            <When at={found.at} prefix="Compared" />
+          </span>
+        )}
+      </div>
+      {!found.running && found.differ.length ? (
+        <>
+          <ul className="cluster-differ">
+            {found.differ.slice(0, 12).map((each) => (
+              <li key={each.table}>
+                <span className="mono">{each.table}</span>
+                <span className="muted small">
+                  {each.here === each.there ? `${each.here.toLocaleString()} rows in both, with other values` : `${each.here.toLocaleString()} rows here, ${each.there.toLocaleString()} there`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {found.differ.length > 12 ? <p className="muted small cluster-fine">And {found.differ.length - 12} more.</p> : null}
+          <p className="small cluster-fine">Choose Copy again to replace the copy on {ha.standby} with a new one.</p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every node: the masters first, then the slaves. */
+function NodeList({ nodes, tile, empty }: { nodes: ClusterNode[]; tile: (node: ClusterNode) => ReactNode; empty: string }) {
   const masters = nodes.filter((node) => node.role === "master").sort((a, b) => Number(b.active) - Number(a.active));
   const slaves = nodes.filter((node) => node.role === "slave");
   const paged = usePaged(slaves, "");
   return (
-    <>
-      <div className="cluster-tree">
-        <ul className={`cluster-tier${masters.length > 1 ? " cluster-pair" : ""}`} aria-label="Masters">
-          {masters.map(tile)}
+    <div className="cluster-lists">
+      <ul className="cluster-tier" aria-label="Masters">
+        {masters.map(tile)}
+      </ul>
+      {slaves.length ? (
+        <ul className="cluster-tier" aria-label="Slaves">
+          {paged.shown.map(tile)}
         </ul>
-        <span className="cluster-trunk" aria-hidden="true" />
-        {slaves.length ? (
-          <ul className="cluster-tier cluster-slaves" aria-label="Slaves">
-            {paged.shown.map(tile)}
-          </ul>
-        ) : (
-          <Empty>{empty}</Empty>
-        )}
-      </div>
+      ) : (
+        <Empty>{empty}</Empty>
+      )}
       <Pager state={paged.state} total={paged.total} label="Slave pages" />
-    </>
+    </div>
   );
 }
 
@@ -558,7 +615,12 @@ function Master({ status, isAdmin, onDone, onFailed }: { status: ClusterStatus; 
           ) : null}
         </div>
         {isAdmin && !user?.mfaEnabled ? <Banner kind="info">Turn on two-factor sign-in on your Profile to add a node.</Banner> : null}
-        <Tree nodes={status.nodes} tile={tile} empty="No slave yet. Choose Add a node, then paste the token on another NerdPoll's Cluster page." />
+        <ClusterFabric status={status} />
+      </section>
+      <section className="card" aria-labelledby="cluster-nodes">
+        <h2 id="cluster-nodes">Nodes</h2>
+        <p className="muted small cluster-sub">Choose a name to see everything about a node: its addresses, what it runs on, its latest problems, and its history.</p>
+        <NodeList nodes={status.nodes} tile={tile} empty="No slave yet. Choose Add a node, then paste the token on another NerdPoll's Cluster page." />
       </section>
       <HaCard status={status} canAdd={isAdmin && user?.mfaEnabled === true} isAdmin={isAdmin} onAdd={() => setAdding("master")} act={act} />
       <AgentsCard isAdmin={isAdmin} mfa={user?.mfaEnabled === true} master={listener.address} />
@@ -619,7 +681,9 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
           <NodeGlyph role={node.agent ? "agent" : node.role} />
         </span>
         <div className="cluster-node-name">
-          <strong>{node.name}</strong>
+          <Link to={`/cluster/nodes/${node.id}`}>
+            <strong>{node.name}</strong>
+          </Link>
           <span className="muted small">
             {roleText(node)}
             {node.self ? " · this node" : ""}
@@ -671,31 +735,6 @@ function NodeTile({ node, actions }: { node: ClusterNode; actions: ReactNode }) 
       ) : null}
       {actions ? <div className="cluster-node-actions">{actions}</div> : null}
     </li>
-  );
-}
-
-/** One node, drawn: a master as a stack that holds the data, a slave as a radar dish that polls, and an agent as a chip in a switch. */
-function NodeGlyph({ role }: { role: "standalone" | "master" | "slave" | "agent" }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      {role === "agent" ? (
-        <>
-          <rect x="6" y="6" width="12" height="12" rx="2.4" />
-          <circle cx="12" cy="12" r="2" />
-          <path d="M9 6V3M15 6V3M9 21v-3M15 21v-3M6 9H3M6 15H3M21 9h-3M21 15h-3" />
-        </>
-      ) : role === "slave" ? (
-        <>
-          <circle cx="12" cy="12" r="2.2" />
-          <path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.6 19.4a10.5 10.5 0 0 1 0-14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8" />
-        </>
-      ) : (
-        <>
-          <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" />
-          <path d="M4.5 5.5v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V5.5M4.5 12v6.3c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V12" />
-        </>
-      )}
-    </svg>
   );
 }
 

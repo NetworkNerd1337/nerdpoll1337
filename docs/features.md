@@ -1234,17 +1234,18 @@ These limits apply to every [crypto scan](crypto.md), and are the same every tim
 | This NerdPoll is | What the page has |
 | --- | --- |
 | On its own | An administrator makes it the master, or joins it to a cluster with a token from the master. |
-| The master | Every node, drawn with its state, version, address, last contact, the networks it polls, and what it is reading now. |
-| The HA master | The copy, why it waits, and **Take over**. |
-| A slave | Its connection to the master. The menu holds only the pages a slave has. |
+| The master | The nodes and their connections as a picture in 3-D or 2-D, and a tile for each with its state, version, address, last contact, the networks it polls, and what it is reading now. |
+| The HA master | The copy, why it waits, **Copy again**, **Take over**, and the picture of the cluster. |
+| A slave | Its connection to each master, in words and as a picture. The menu holds only the pages a slave has. |
 
 An HA master and a slave also have the [HTTPS](#https) card here, as each node has its own certificate.
 
 On the master:
 
 - The page warns about a clock that is off or a version that differs.
+- A node's name opens [its page](distributed.md#the-page-of-a-node): its addresses, what it runs on, how long it has run, its latest problems, and its history.
 - **Add a node**, **Rename**, **Remove**, and **Edit** manage the nodes.
-- **High availability** adds an HA master and shows how its copy stands. **Switch over** hands over to it. The card also sets whether it takes over by itself.
+- **High availability** adds an HA master and shows how its copy stands. **Compare the copies** checks that both masters hold the same, **Copy again** makes a whole new copy, and **Switch over** hands over. The card also sets whether it takes over by itself.
 - **Polling agents** has the file of the agent that runs on a switch, and installs, updates, and removes it over SSH. See [Polling agent](agent.md).
 - [Webhooks](webhooks.md#events) tell when a node goes offline and when the master changes. [Metrics](monitoring.md#in-a-cluster) count each node's work.
 

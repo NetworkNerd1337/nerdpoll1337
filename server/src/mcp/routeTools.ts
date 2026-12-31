@@ -322,6 +322,15 @@ const scans: ToolDefinition[] = [
     answer: ({ joinTokens: _tokens, ...body }) => body,
   }),
   routeTool({
+    name: "get_cluster_node",
+    title: "Get a cluster node",
+    group: "scans",
+    who: "user",
+    description: "One node of the cluster: its addresses, what it runs on, how long it has run, its connections to the other nodes, its latest warnings and errors (administrators only), and its history in the cluster. Take the id from get_cluster.",
+    input: z.object({ id: z.string().min(1).max(40).describe("The node's id, from get_cluster.") }).strict(),
+    call: ({ id }) => ({ method: "GET", path: `/cluster/nodes/${encodeURIComponent(String(id))}` }),
+  }),
+  routeTool({
     name: "list_polling_agents",
     title: "List polling agents",
     group: "scans",
