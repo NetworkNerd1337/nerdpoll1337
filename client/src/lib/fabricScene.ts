@@ -24,6 +24,8 @@ export type ScenePicture = {
   unit: number;
 };
 export type FabricScene = {
+  /** The processor draws, not a graphics card: then nothing moves by itself, and a picture is drawn only when something changed. */
+  slow: boolean;
   set: (picture: ScenePicture) => void;
   look: (camera: Camera, stage: Stage) => void;
   move: (on: boolean) => void;
@@ -175,6 +177,12 @@ type NodeMark = {
 };
 type CableMark = { cable: SceneCable; material: THREE.MeshStandardMaterial; fades: Fades[]; length: number };
 
+/** Whether the name of what draws is that of a program that does a graphics card's work: Chrome's, Linux's, and Windows' own. */
+function drawnByProcessor(context: WebGL2RenderingContext): boolean {
+  const names = context.getExtension("WEBGL_debug_renderer_info");
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(context.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : context.RENDERER)));
+}
+
 /** Sets the scene's camera to see exactly what the camera of fabric.ts sees. */
 export function aim(camera: THREE.PerspectiveCamera, { eye, unit }: Camera, stage: Stage): void {
   camera.fov = (2 * Math.atan(stage.height / 2 / unit / eye.far) * 180) / Math.PI;
@@ -188,8 +196,12 @@ export function aim(camera: THREE.PerspectiveCamera, { eye, unit }: Camera, stag
 
 /** Draws on the canvas until it is disposed of. It throws when the browser gives no WebGL. `onLost`: the browser took it back. */
 export function mountFabric(canvas: HTMLCanvasElement, onLost: () => void): FabricScene {
-  const context = canvas.getContext("webgl2", { alpha: true, antialias: true, stencil: true, powerPreference: "low-power" });
+  const wanted: WebGLContextAttributes = { alpha: true, antialias: true, stencil: true, powerPreference: "low-power" };
+  // Without a graphics card the processor draws. The browser refuses the first of these then, or says so in the name.
+  const best = canvas.getContext("webgl2", { ...wanted, failIfMajorPerformanceCaveat: true });
+  const context = best ?? canvas.getContext("webgl2", wanted);
   if (!context) throw new Error("This browser gives no WebGL.");
+  const quick = best !== null && !drawnByProcessor(context);
   const renderer = new THREE.WebGLRenderer({ canvas, context });
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -206,7 +218,7 @@ export function mountFabric(canvas: HTMLCanvasElement, onLost: () => void): Fabr
   rooms.dispose();
   const sun = new THREE.DirectionalLight("white", 1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(quick ? 2048 : 1024, quick ? 2048 : 1024);
   sun.shadow.radius = 5;
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.03;
@@ -481,6 +493,16 @@ export function mountFabric(canvas: HTMLCanvasElement, onLost: () => void): Fabr
     renderer.render(scene, camera);
     drawn = performance.now();
   };
+  /** Once for everything that changed together, and still in this frame. */
+  let due = false;
+  const redraw = () => {
+    if (due) return;
+    due = true;
+    queueMicrotask(() => {
+      due = false;
+      draw();
+    });
+  };
   const ask = () => {
     if (!asked && !gone) asked = requestAnimationFrame(tick);
   };
@@ -501,6 +523,7 @@ export function mountFabric(canvas: HTMLCanvasElement, onLost: () => void): Fabr
     else last = 0;
   }
 
+  let from = "";
   let before = { nodes: "", cables: "", ground: "" };
   const build = () => {
     const nodes = JSON.stringify(picture.nodes.map(({ id, kind, spot: place }) => [id, kind, place]));
@@ -536,24 +559,28 @@ export function mountFabric(canvas: HTMLCanvasElement, onLost: () => void): Fabr
   setTheme();
 
   return {
+    slow: !quick,
     set: (next) => {
       picture = next;
       build();
-      draw();
+      redraw();
       ask();
     },
     look: (view, stage) => {
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const seenFrom = JSON.stringify([view.eye, view.unit, stage]);
+      if (seenFrom === from) return;
+      from = seenFrom;
+      const ratio = Math.min(quick ? 2 : 1, window.devicePixelRatio || 1);
       if (canvas.width !== Math.floor(stage.width * ratio) || canvas.height !== Math.floor(stage.height * ratio)) {
         renderer.setPixelRatio(ratio);
         renderer.setSize(stage.width, stage.height, false);
       }
       aim(camera, view, stage);
       looked = true;
-      draw();
+      redraw();
     },
     move: (on) => {
-      moving = on;
+      moving = on && quick;
       ask();
     },
     dispose: () => {

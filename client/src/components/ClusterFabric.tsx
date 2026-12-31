@@ -242,7 +242,8 @@ function FabricStage({
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const sides = useRef<Map<string, CardSide>>(new Map());
-  const calm = useReduced() || still;
+  const [slow, setSlow] = useState(false);
+  const calm = useReduced() || still || slow;
   const view: View = { ...useGlide(goal, dragging || calm), flat };
 
   // Only a node that joins, leaves, or changes its name or kind moves anything.
@@ -394,7 +395,7 @@ function FabricStage({
       {size.width > 0 ? (
         <>
           <div className={`fabric-surface${over ? " fabric-surface-over" : ""}`} aria-hidden="true" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => setOver(null)}>
-            {three && !without ? <FabricCanvas shown={!flat} picture={picture} camera={camera} stage={size} moving={!calm} onWithout={onWithout} /> : null}
+            {three && !without ? <FabricCanvas shown={!flat} picture={picture} camera={camera} stage={size} moving={!calm} onSlow={setSlow} onWithout={onWithout} /> : null}
             <svg width={size.width} height={size.height} focusable="false">
               {flat ? (
                 <>
@@ -469,7 +470,7 @@ function FabricStage({
 }
 
 /** The 3-D view: a canvas that three.js draws on. Its file is loaded when this shows for the first time. */
-function FabricCanvas({ shown, picture, camera, stage, moving, onWithout }: { shown: boolean; picture: ScenePicture; camera: Camera; stage: Stage; moving: boolean; onWithout: () => void }) {
+function FabricCanvas({ shown, picture, camera, stage, moving, onSlow, onWithout }: { shown: boolean; picture: ScenePicture; camera: Camera; stage: Stage; moving: boolean; onSlow: (slow: boolean) => void; onWithout: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [scene, setScene] = useState<FabricScene | null>(null);
   /** The browser can take the drawing back, after sleep for one. Then it starts again on a new canvas, twice at most. */
@@ -485,6 +486,7 @@ function FabricCanvas({ shown, picture, camera, stage, moving, onWithout }: { sh
         if (gone || !canvas.current) return;
         made = mountFabric(canvas.current, () => setAttempt((now) => now + 1));
         setScene(made);
+        onSlow(made.slow);
       })
       .catch(() => (gone ? undefined : fail.current()));
     return () => {
@@ -492,7 +494,7 @@ function FabricCanvas({ shown, picture, camera, stage, moving, onWithout }: { sh
       setScene(null);
       made?.dispose();
     };
-  }, [attempt]);
+  }, [attempt, onSlow]);
   useLayoutEffect(() => (shown ? scene?.look(camera, stage) : undefined));
   useLayoutEffect(() => (shown ? scene?.set(picture) : undefined), [scene, shown, picture]);
   useEffect(() => scene?.move(moving && shown), [scene, shown, moving]);
