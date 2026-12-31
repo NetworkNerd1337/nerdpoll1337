@@ -2,6 +2,7 @@ import { identify } from "../mibs/vendors.js";
 import { bytesToIpv6, inSubnet, ipFamily, isLocalOnly } from "./ip.js";
 import { collectAccessPoints, type AccessPointSnapshot } from "./accessPoints.js";
 import { collectRedundancy, type RedundancyRead } from "./redundancy.js";
+import { collectSpanningTree, type SpanningTreeSnapshot } from "./spanningTree.js";
 import { asIp, asMac, asNumber, asText, indexOf, SnmpIncompleteError, SnmpTimeoutError, type SnmpClient, type SnmpVarbind } from "./snmp.js";
 import { collectVendorFacts, realSerial, type VendorFacts } from "./vendorFacts.js";
 import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type VlanSnapshot } from "./vlans.js";
@@ -9,7 +10,8 @@ import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type
 /**
  * What one SNMP poll learns about a device. Standard MIBs only, so it works
  * on any vendor: SNMPv2-MIB system group, IF-MIB, IP-MIB (ipAddrTable for
- * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP), LLDP-MIB,
+ * IPv4, ipAddressTable for IPv6, ipNetToMediaTable for ARP,
+ * ipNetToPhysicalTable for IPv6 neighbors), LLDP-MIB,
  * CISCO-CDP-MIB, ENTITY-MIB for the model and serial number, BGP4-MIB,
  * OSPF-MIB, and OSPFV3-MIB for routing neighbors, with CISCO-BGP4-MIB,
  * BGP4-V2-MIB-JUNIPER, and ARISTA-BGP4V2-MIB for IPv6 BGP sessions, IF-MIB ifStackTable and
@@ -19,9 +21,10 @@ import { isVlanId, mergeVlans, normalizeVlanList, setBits, type Switchport, type
  * implement Q-BRIDGE-MIB. IS-IS neighbors come from ISIS-MIB, or
  * CISCO-IETF-ISIS-MIB; on Cisco, EIGRP neighbors from CISCO-EIGRP-MIB, and
  * VRFs from CISCO-VRF-MIB or the MPLS-VPN draft when the standard MIB has
- * none (#297). redundancy.ts and accessPoints.ts read gateway groups,
- * firewall pairs, and a wireless controller's access points. A model, OS version, or serial number the standard
- * MIBs lack comes from the vendor's own (vendorFacts.ts).
+ * none (#297). redundancy.ts, accessPoints.ts, and spanningTree.ts read
+ * gateway groups, firewall and MLAG pairs, a wireless controller's access
+ * points, and the spanning tree. A model, OS version, or serial number the
+ * standard MIBs lack comes from the vendor's own (vendorFacts.ts).
  */
 
 export const OID = {
@@ -82,6 +85,14 @@ export const OID = {
   ipAddressIfIndex: "1.3.6.1.2.1.4.34.1.3",
   ipAddressPrefix: "1.3.6.1.2.1.4.34.1.5",
   ipNetToMediaPhysAddress: "1.3.6.1.2.1.4.22.1.2",
+  /** IP-MIB ipNetToPhysicalTable (#299): ARP and IPv6 neighbor discovery in one, index ifIndex.addressType.length.bytes. */
+  ipNetToPhysicalPhysAddress: "1.3.6.1.2.1.4.35.1.4",
+  ipNetToPhysicalType: "1.3.6.1.2.1.4.35.1.6",
+  ipNetToPhysicalState: "1.3.6.1.2.1.4.35.1.7",
+  /** CISCO-IETF-IP-MIB cInetNetToMediaTable: the same with the same index, on IOS releases without it. */
+  cInetNetToMediaPhysAddress: "1.3.6.1.4.1.9.10.86.1.1.3.1.3",
+  cInetNetToMediaType: "1.3.6.1.4.1.9.10.86.1.1.3.1.5",
+  cInetNetToMediaState: "1.3.6.1.4.1.9.10.86.1.1.3.1.6",
   bgpLocalAs: "1.3.6.1.2.1.15.2.0",
   bgpPeerIdentifier: "1.3.6.1.2.1.15.3.1.1",
   bgpPeerState: "1.3.6.1.2.1.15.3.1.2",
@@ -257,7 +268,9 @@ export type DeviceSnapshot = {
   redundancy?: RedundancyRead;
   /** The access points of a wireless controller (#295). Absent for any other device, and for one that did not answer for them. */
   accessPoints?: AccessPointSnapshot[];
-  /** The device's ARP table, read only when the scan crawls neighbors or collects endpoints. Not stored itself. */
+  /** The switch's place in its spanning tree (#300), or null for none. Absent when it was not read: what is stored stays. */
+  spanningTree?: SpanningTreeSnapshot | null;
+  /** The device's ARP table and IPv6 neighbors, read only when the scan crawls neighbors or collects endpoints. Not stored itself. */
   arp: ArpEntry[];
   /** The VLANs the device has, with their names. */
   vlans?: VlanSnapshot[];
@@ -1184,6 +1197,39 @@ export async function collectArp(client: SnmpClient, interfaces: InterfaceSnapsh
   return out;
 }
 
+/** ipNetToPhysicalType and cInetNetToMediaType: an entry taken back, and the device's own address. */
+const NEIGHBOR_TYPES_LEFT_OUT = [2, 5];
+/** ipNetToPhysicalState: invalid(5) and incomplete(7), an address nobody answered for. */
+const NEIGHBOR_STATES_LEFT_OUT = [5, 7];
+
+/** The IPv6 neighbors a device knows (#299), and with `ipv4` its ARP entries from the same table. Link-local addresses name no host outside their link. */
+async function readNeighborTable(client: SnmpClient, oids: { mac: string; type: string; state: string }, interfaces: InterfaceSnapshot[], ipv4: boolean): Promise<ArpEntry[]> {
+  const macs = await walkColumn(client, oids.mac, 20000);
+  if (macs.size === 0) return [];
+  const [types, states] = await Promise.all([walkColumn(client, oids.type, 20000), walkColumn(client, oids.state, 20000)]);
+  const byIfIndex = new Map(interfaces.map((item) => [item.ifIndex, item.name]));
+  const out: ArpEntry[] = [];
+  for (const [index, value] of macs) {
+    if (NEIGHBOR_TYPES_LEFT_OUT.includes(asNumber(types.get(index)) ?? 0) || NEIGHBOR_STATES_LEFT_OUT.includes(asNumber(states.get(index)) ?? 0)) continue;
+    const parts = index.split(".").map(Number);
+    const ip = inetFromIndex(parts, 1)?.address ?? "";
+    const mac = asMac(value);
+    if (!mac || !ip || isLocalOnly(ip) || (!ipv4 && !ip.includes(":")) || ip.startsWith("ff")) continue;
+    out.push({ ip, mac, interface: byIfIndex.get(parts[0]!) ?? "" });
+  }
+  return out;
+}
+
+/** Which MAC address has which address: the ARP table, then the IPv6 neighbors. */
+export async function collectAddressTables(client: SnmpClient, interfaces: InterfaceSnapshot[], options: { cisco?: boolean } = {}): Promise<ArpEntry[]> {
+  const arp = await collectArp(client, interfaces);
+  // An agent that has retired ipNetToMediaTable has its ARP entries in the newer one only.
+  const read = (mac: string, type: string, state: string) => readNeighborTable(client, { mac, type, state }, interfaces, arp.length === 0);
+  let rest = await read(OID.ipNetToPhysicalPhysAddress, OID.ipNetToPhysicalType, OID.ipNetToPhysicalState);
+  if (options.cisco && !rest.some((entry) => entry.ip.includes(":"))) rest = [...rest, ...(await read(OID.cInetNetToMediaPhysAddress, OID.cInetNetToMediaType, OID.cInetNetToMediaState)).filter((entry) => entry.ip.includes(":"))];
+  return [...arp, ...rest];
+}
+
 /** The most rows read from one forwarding table, so one large switch cannot stall a scan. */
 const FDB_MAX_ROWS = 50000;
 /** dot1dTpFdbStatus and dot1qTpFdbStatus: learned(3). other(1), invalid(2), self(4), and mgmt(5) are not end hosts. */
@@ -1267,7 +1313,7 @@ export async function collectDevice(
     collectCdp(client, interfaces),
     collectEntity(client),
     collectRoutingPeers(client, interfaces, { cisco }),
-    options.arp ? collectArp(client, interfaces) : Promise.resolve([]),
+    options.arp ? collectAddressTables(client, interfaces, { cisco }) : Promise.resolve([]),
     collectVlans(client, interfaces),
   ]);
   // After the VLANs: the per-VLAN read needs each port's access VLAN.
@@ -1277,9 +1323,14 @@ export async function collectDevice(
   const vendorFacts = await collectVendorFacts(client, system);
   const model = entity.model || vendorFacts?.model || identify(system.sysObjectId, system.sysDescr).model || "";
   const serial = realSerial(entity.serial) || vendorFacts?.serial || "";
-  const [redundancy, accessPoints] = await Promise.all([collectRedundancy(client, system, interfaces, serial), collectAccessPoints(client, system)]);
+  const neighbors = [...lldp, ...cdp];
+  const [redundancy, accessPoints, spanningTree] = await Promise.all([
+    collectRedundancy(client, system, interfaces, serial, neighbors),
+    collectAccessPoints(client, system),
+    collectSpanningTree(client, interfaces),
+  ]);
   return {
-    ip, ...system, ...entity, model, serial, interfaces, neighbors: [...lldp, ...cdp], routingPeers, arp, vlans, redundancy,
-    ...(accessPoints ? { accessPoints } : {}), ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
+    ip, ...system, ...entity, model, serial, interfaces, neighbors, routingPeers, arp, vlans, redundancy,
+    ...(accessPoints ? { accessPoints } : {}), ...(spanningTree !== undefined ? { spanningTree } : {}), ...(fdb ? { fdb } : {}), ...(vendorFacts ? { vendorFacts } : {}),
   };
 }

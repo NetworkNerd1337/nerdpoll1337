@@ -19,7 +19,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "link.lost": "A link is lost",
   "peer.down": "A routing session (OSPF, BGP, EIGRP, or IS-IS) goes down, or is no longer reported",
   "peer.up": "A routing session that was down is up again",
-  "redundancy.changed": "A device becomes active or standby: a failover of a firewall pair, or of a shared gateway address",
+  "redundancy.changed": "A device becomes active or standby: a failover of a firewall pair, of a shared gateway address, or of an MLAG pair",
   "os.changed": "A device's OS version changes",
   "serial.changed": "A device's serial number changes: it may have been replaced",
   "hardware.changed": "A device's hardware changes: a part is added, removed, or replaced",

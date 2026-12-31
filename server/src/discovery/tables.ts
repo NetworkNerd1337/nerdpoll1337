@@ -39,3 +39,15 @@ export function addressCell(value: SnmpValue | undefined): string {
 }
 
 export const numberCell = (value: SnmpValue | undefined): number | null => asNumber(value ?? null);
+
+/** Scalars by name, or null when the device did not answer, or refused. */
+export async function scalars<K extends string>(client: SnmpClient, oids: Record<K, string>): Promise<Record<K, SnmpValue> | null> {
+  const names = Object.keys(oids) as K[];
+  try {
+    const values = await client.get(names.map((name) => oids[name]));
+    return Object.fromEntries(names.map((name, i) => [name, values[i] ?? null])) as Record<K, SnmpValue>;
+  } catch {
+    // The device was read: it only does not say this. A device that went quiet is noted by the ReadTracker.
+    return null;
+  }
+}

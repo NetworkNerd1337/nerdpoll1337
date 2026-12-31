@@ -625,7 +625,7 @@ describe("webhook payloads", () => {
   });
 
   it("says for every kind of change which events it can be, or that it has none on purpose (#263)", () => {
-    const none: ChangeKind[] = ["device_moved", "device_seen_again", "host_key_changed", "interface_added", "interface_removed", "interface_status", "interface_addresses", "link_gained", "hybrid_link_gained", "crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed", "cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"];
+    const none: ChangeKind[] = ["device_moved", "device_seen_again", "host_key_changed", "interface_added", "interface_removed", "interface_status", "interface_addresses", "link_gained", "hybrid_link_gained", "spanning_tree_changed", "crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed", "cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"];
     expect(Object.keys(CHANGE_WEBHOOKS).sort()).toEqual([...CHANGE_KINDS].sort());
     expect(CHANGE_KINDS.filter((kind) => CHANGE_WEBHOOKS[kind] === null)).toEqual(none);
     for (const names of Object.values(CHANGE_WEBHOOKS)) for (const name of names ?? []) expect(WEBHOOK_EVENTS).toContain(name);

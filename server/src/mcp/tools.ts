@@ -150,7 +150,7 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups and firewall pairs (redundancy) with who is active, hardware components, a wireless controller's access points (at most 500), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
+      "One device, everything NerdPoll knows: identity, status, its interfaces with addresses, VLANs, CDP and LLDP neighbors, routing peers, links as diagrams draw them, gateway groups, firewall pairs, and MLAG pairs (redundancy) with who is active, a switch's spanning tree with its root and blocked ports, hardware components, a wireless controller's access points (at most 500), and how many endpoints and configuration backups it has. Give its id, or its exact name or management address. get_config_backup has configuration text, masked.",
     input: z
       .object({
         id: Id.optional().describe("The device's id, from search_devices or find_address."),
@@ -246,14 +246,14 @@ const READ_TOOLS = [
     group: "inventory",
     who: "user",
     description:
-      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, redundancy groups, access points, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by a person, from an IP plan, or by AI and accepted by a person: by says which. Leave out the parts you do not need to keep the answer small.",
+      "The topology document of one network, or of several as one (with the hybrid links between cloud and polled devices): devices, interfaces, links, routing peers, VLANs, hardware, redundancy groups (gateways, firewall and MLAG pairs), spanning tree, access points, and the NerdGram diagrams that draw each network. A link's far end with identified is a host NerdPoll does not poll, named by a person, from an IP plan, or by AI and accepted by a person: by says which. Leave out the parts you do not need to keep the answer small.",
     input: z
       .object({
         networkIds: z.array(Id).min(1).max(20).describe("One network's id, or several."),
         omitStale: z.boolean().default(false).describe("Leave out stale devices."),
         omit: z
-          .array(z.enum(["interfaces", "routingPeers", "vlans", "components", "redundancyGroups", "accessPoints"]))
-          .max(6)
+          .array(z.enum(["interfaces", "routingPeers", "vlans", "components", "redundancyGroups", "spanningTree", "accessPoints"]))
+          .max(7)
           .default([])
           .describe("Parts of the document to leave out."),
       })

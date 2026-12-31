@@ -47,7 +47,7 @@ The first consumer is NerdGram1337 (`NetworkNerd1337/nerdgram1337`), a Mermaid n
 
 The newest release is `1.8.0`, code name Spyglass. `codenames` in the root `package.json` names each minor version (`docs/releases.md#code-names`), and only the maintainer picks a name. Only the maintainer cuts a release (see [Releases](#releases)). The release workflow publishes nothing until they push a `vX.Y.Z` tag. NerdGram stays the first consumer.
 
-Every plan below is built. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
+Every plan below is built, unless its row says that it is under way. Each step was its own issue and pull request. What is next is in `docs/roadmap.md`.
 
 | Plan | What it built |
 | --- | --- |
@@ -69,6 +69,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 | #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
 | #294 to #297, depth over SNMP | Cisco's other platforms, access points behind wireless controllers (`discovery/accessPoints.ts`, `devices/accessPoints.ts`), HSRP, VRRP, and firewall pairs (`discovery/redundancy.ts`, `devices/redundancy.ts`), EIGRP, IS-IS, and Cisco's VRFs. An access point is part of its controller, never a device. A pair's peer that the firewall does not name is said to be unknown, never guessed |
+| #310, new ways to discover (under way) | IPv6 neighbors, spanning tree (`discovery/spanningTree.ts`, `devices/spanningTree.ts`), and MLAG pairs, a kind of redundancy (#299 to #301) |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents

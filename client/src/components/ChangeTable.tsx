@@ -11,6 +11,7 @@ export const CHANGE_GROUPS: { id: string; label: string; kinds: ChangeKind[] }[]
   { id: "links", label: "Links", kinds: ["link_gained", "link_lost", "hybrid_link_gained", "hybrid_link_lost"] },
   { id: "peers", label: "Routing peers", kinds: ["peer_up", "peer_down"] },
   { id: "redundancy", label: "Redundancy", kinds: ["redundancy_changed"] },
+  { id: "spanning-tree", label: "Spanning tree", kinds: ["spanning_tree_changed"] },
   { id: "crypto", label: "Cryptography", kinds: ["crypto_endpoint_new", "crypto_endpoint_gone", "crypto_certificate_changed"] },
   { id: "plans", label: "Plans", kinds: ["cabling_differs", "cabling_cleared", "ipplan_differs", "ipplan_cleared"] },
 ];

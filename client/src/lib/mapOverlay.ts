@@ -169,7 +169,7 @@ export function overlay(model: MapModel, data: MapOverlay | undefined, site = ""
     if (!b) continue;
     const id = `lost${out.lostLinks.length}`;
     const aInterface = change.subject.split(" to ")[0] ?? "";
-    out.lostLinks.push({ id, a: a.id, b: b.id, aInterface: aInterface === "(no interface)" ? "" : aInterface, bInterface: "", kind: "lost", inferred: false, label: change.subject, members: 0 });
+    out.lostLinks.push({ id, a: a.id, b: b.id, aInterface: aInterface === "(no interface)" ? "" : aInterface, bInterface: "", kind: "lost", inferred: false, label: change.subject, members: 0, blocked: [] });
     out.links.set(id, "lost");
   }
 

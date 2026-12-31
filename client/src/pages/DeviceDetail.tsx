@@ -8,6 +8,7 @@ import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
 import { AccessPointsCard } from "../components/AccessPointsCard";
 import { RedundancyCard } from "../components/RedundancyCard";
+import { SpanningTreeCard } from "../components/SpanningTreeCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { credentialAt } from "../components/CredentialLink";
@@ -19,7 +20,7 @@ import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, DeviceRedundancy, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, DeviceRedundancy, DeviceSpanningTree, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -30,6 +31,7 @@ type Detail = {
   neighbors: DeviceNeighbor[];
   routingPeers: RoutingPeer[];
   redundancy: DeviceRedundancy[];
+  spanningTree: DeviceSpanningTree | null;
   links: DeviceLink[];
   /** How many NerdGram connections draw the device's network (#131). */
   nerdgramConnections: number;
@@ -315,6 +317,7 @@ export function DeviceDetailPage() {
       <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
       {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} gnmi={device.polledVia === "gnmi"} /> : null}
       {data.redundancy.length > 0 ? <RedundancyCard deviceId={device.id} items={data.redundancy} /> : null}
+      {data.spanningTree ? <SpanningTreeCard deviceId={device.id} tree={data.spanningTree} /> : null}
       {data.accessPointCount > 0 ? <AccessPointsCard deviceId={device.id} count={data.accessPointCount} down={data.accessPointsDown} /> : null}
       {data.configCount > 0 || data.configBackups ? <ConfigCard deviceId={device.id} deviceName={device.name} /> : null}
 
@@ -472,7 +475,10 @@ export function DeviceDetailPage() {
                         <div className="muted small">{item.members.map((pair) => pair.remoteInterface).join(", ")}</div>
                       ) : null}
                     </td>
-                    <td className="small">{item.label || <Dash />}</td>
+                    <td className="small">
+                      {item.label || (item.blocked.length > 0 ? null : <Dash />)}
+                      {item.blocked.length > 0 ? <div className="muted">Blocked by spanning tree at {item.blocked.length === 2 ? "both ends" : item.blocked[0] === "local" ? "this end" : "the other end"}</div> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

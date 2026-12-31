@@ -229,7 +229,7 @@ NerdGram stores the JSON beside the diagram and regenerates the diagram's genera
 
 Each polled device is sent with its short host name, platform, model, role, site, and management address. When two devices share a short name, the second is sent as `core1-2`.
 
-A gateway that shares an address over HSRP or VRRP, or a firewall in a pair, says what it does after its platform: `Cisco IOS-XE, HSRP active` or `FortiOS, HA standby`. See [Redundancy](discovery.md#redundancy).
+A gateway that shares an address over HSRP or VRRP, a firewall in a pair, or a switch in an MLAG pair, says what it does after its platform: `Cisco IOS-XE, HSRP active` or `FortiOS, HA standby`. See [Redundancy](discovery.md#redundancy).
 
 The diagram also shows the edge of what was scanned, as extra devices:
 

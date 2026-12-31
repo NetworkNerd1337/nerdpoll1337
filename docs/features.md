@@ -552,12 +552,13 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 | Grey, with `AI` | A host nobody polls, [identified by AI](ai.md#where-accepted-names-show) and accepted by a person. The name it was given is under it |
 | Grey, with `ID` | The same, [named by hand or from an IP plan](#unknown-hosts) |
 | `other network` | A device of a network not drawn, such as a cloud gateway at the end of a tunnel |
-| `HSRP active`, `HA standby`, and the like | What the device does in its gateway groups or firewall pair: see [Redundancy](discovery.md#redundancy) |
+| `HSRP active`, `HA standby`, and the like | What the device does in its gateway groups, firewall pair, or MLAG pair: see [Redundancy](discovery.md#redundancy) |
 
 **Links** follow the rule in [Links](discovery.md#links):
 
 - CDP, LLDP, and cloud links are solid. Routing and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
 - A port-channel is one thicker line. Two links between the same devices curve apart.
+- A red cross near one end of a link means that the switch there blocks it: see [Spanning tree](discovery.md#spanning-tree).
 - Hover over a link for both ends' interfaces and its label.
 
 ### Tables
@@ -995,7 +996,8 @@ One number in two networks is two VLANs.
 | Interfaces | Added, removed, up or down, or readdressed |
 | Links | Gained or lost |
 | Routing peers | Up or down |
-| Redundancy | A device that became active or standby in a gateway group or firewall pair |
+| Redundancy | A device that became active or standby in a gateway group or firewall pair, or primary or secondary in an MLAG pair |
+| Spanning tree | Another root, and ports that started or stopped blocking |
 | Cryptography | Endpoints new or gone, and certificates changed, from crypto scans |
 | Plans | Differences from NerdGram's cable maps and IP plans, found and cleared |
 

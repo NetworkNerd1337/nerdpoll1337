@@ -6,6 +6,7 @@ import { PROTOCOL_NAME, type ComponentClass, type ComponentSnapshot, type Device
 import { canonicalIp, ipFamily, isLocalOnly } from "../discovery/ip.js";
 import { compressVlans, mergeVlans } from "../discovery/vlans.js";
 import type { RedundancyRead } from "../discovery/redundancy.js";
+import type { SpanningTreeSnapshot } from "../discovery/spanningTree.js";
 import { httpFail } from "../http.js";
 import { enterpriseOf } from "../mibs/platforms.js";
 import { roleToStore, type Identity } from "../mibs/vendors.js";
@@ -16,7 +17,8 @@ import type { NetworkState } from "./changes.js";
 import { linkKey, linkText } from "./changes.js";
 import { DEVICE_FIELDS, deviceFieldSql, FIELD_COLUMN, NOT_SET, type DeviceField, type DeviceFields, type FieldChoices } from "./filter.js";
 import { addressesOf, deriveLinks, type DerivedLink, type HybridLinkData } from "./links.js";
-import { redundancyGroups, redundancyOf, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
+import { redundancyGroups, redundancyOf, redundancyRole, redundancySubject, roleText, type DeviceRedundancy, type RedundancyRow } from "./redundancy.js";
+import { spanningTrees, type DeviceSpanningTree, type SpanningTreeRow } from "./spanningTree.js";
 
 /**
  * The id a new device gets: above every device there is and every device ever
@@ -385,6 +387,8 @@ export type NetworkData = {
   vlans?: VlanRow[];
   /** Gateway groups and firewall pairs (#296). */
   redundancy?: RedundancyRow[];
+  /** Each switch's place in its spanning tree (#300). */
+  spanningTree?: SpanningTreeRow[];
   /** What the wireless controllers among the devices manage (#295). */
   accessPoints?: AccessPointRow[];
   /** Hybrid joins that touch the network: a cloud link or BGP session that ends on a polled device. */
@@ -430,6 +434,7 @@ export function withoutStale(data: NetworkData, leaveOut: (row: DeviceRow) => bo
   };
   if (data.vlans) out.vlans = keep(data.vlans);
   if (data.redundancy) out.redundancy = keep(data.redundancy);
+  if (data.spanningTree) out.spanningTree = keep(data.spanningTree);
   if (data.accessPoints) out.accessPoints = keep(data.accessPoints);
   if (data.hybrid) {
     const joins = data.hybrid.joins.filter((join) => !stale.has(join.cloud.deviceId) && !stale.has(join.terrestrial.deviceId));
@@ -693,6 +698,7 @@ export class DeviceStore {
       }
       this.storeComponents(id, snapshot.components ?? [], now);
       if (snapshot.redundancy) this.storeRedundancy(id, snapshot.redundancy);
+      if (snapshot.spanningTree !== undefined) this.storeSpanningTree(id, snapshot.spanningTree);
       if (snapshot.accessPoints) this.storeAccessPoints(id, snapshot.accessPoints);
       return { id, isNew: !existing };
     });
@@ -742,7 +748,7 @@ export class DeviceStore {
     const kept = read.unanswered;
     this.db.run(`DELETE FROM redundancy WHERE device_id = ? AND kind NOT IN (${kept.map(() => "?").join(", ") || "''"})`, [deviceId, ...kept]);
     for (const item of read.items) {
-      this.db.run("INSERT INTO redundancy (device_id, kind, interface, group_id, addresses, role, state, priority, unit, mode, peers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      this.db.run("INSERT INTO redundancy (device_id, kind, interface, group_id, addresses, role, state, priority, unit, mode, peers, ports) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         deviceId,
         item.kind,
         item.interface,
@@ -754,8 +760,33 @@ export class DeviceStore {
         item.unit,
         item.mode,
         JSON.stringify(item.peers),
+        JSON.stringify(item.ports ?? []),
       ]);
     }
+  }
+
+  /** Replace what a poll read of a switch's spanning tree (#300). null is a device that runs none. */
+  private storeSpanningTree(deviceId: number, tree: SpanningTreeSnapshot | null): void {
+    this.db.run("DELETE FROM spanning_tree WHERE device_id = ?", [deviceId]);
+    if (!tree) return;
+    this.db.run("INSERT INTO spanning_tree (device_id, bridge_mac, root_mac, root_priority, root_cost, root_port, blocked) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+      deviceId,
+      tree.bridgeMac,
+      tree.rootMac,
+      tree.rootPriority,
+      tree.rootCost,
+      tree.rootPort,
+      JSON.stringify(tree.blocked),
+    ]);
+  }
+
+  /** A switch's place in its spanning tree (#300), its root by name when it is a device of the same network, or null for none. */
+  spanningTree(deviceId: number): DeviceSpanningTree | null {
+    const own = this.byId(deviceId) ?? httpFail("not_found", "Device not found.");
+    const row = this.db.get<SpanningTreeRow>("SELECT * FROM spanning_tree WHERE device_id = ?", [deviceId]);
+    if (!row) return null;
+    const holders = this.db.all<DeviceRow>("SELECT d.* FROM devices d JOIN spanning_tree t ON t.device_id = d.id WHERE t.bridge_mac = ? AND d.network_id IS ? AND d.id <> ?", [row.root_mac, own.network_id, deviceId]);
+    return spanningTrees([own, ...holders], [row, ...holders.map((device) => ({ ...row, device_id: device.id, bridge_mac: row.root_mac }))]).get(deviceId) ?? null;
   }
 
   /** Replace the access points a controller listed (#295). One that left it leaves the list. */
@@ -1591,6 +1622,8 @@ export class DeviceStore {
     remoteName: string;
     remoteInterface: string;
     members: { localInterface: string; remoteInterface: string }[];
+    /** The ends where spanning tree does not forward (#300). */
+    blocked: ("local" | "remote")[];
   }[] {
     const row = this.byId(id) ?? httpFail("not_found", "Device not found.");
     const data = this.forNetwork(row.network_id, id);
@@ -1612,6 +1645,7 @@ export class DeviceStore {
         members: (link.members ?? []).map((pair) =>
           link.a.deviceId === id ? { localInterface: pair.a, remoteInterface: pair.b } : { localInterface: pair.b, remoteInterface: pair.a },
         ),
+        blocked: (link.blocked ?? []).map((end) => ((end === "a") === (link.a.deviceId === id) ? "local" : "remote")),
       });
     }
     return out;
@@ -1624,7 +1658,7 @@ export class DeviceStore {
   networkState(networkId: number): NetworkState {
     const data = this.forNetwork(networkId);
     const names = new Map(data.devices.map((row) => [row.id, row.sys_name || row.management_ip || row.cloud_resource_id || `device ${row.id}`]));
-    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map(), components: new Map(), redundancy: new Map() };
+    const state: NetworkState = { devices: new Map(), interfaces: new Map(), links: new Map(), peers: new Map(), components: new Map(), redundancy: new Map(), spanningTree: new Map() };
     for (const row of data.devices) {
       state.devices.set(row.id, {
         name: names.get(row.id)!,
@@ -1668,7 +1702,10 @@ export class DeviceStore {
       state.peers.set(`${peer.device_id}|${peer.protocol}|${peer.vrf}|${remote}`, { deviceId: peer.device_id, text, up: peer.up === 1 });
     }
     for (const row of data.redundancy ?? []) {
-      state.redundancy!.set(`${row.device_id}|${row.kind}|${row.interface}|${row.group_id}`, { deviceId: row.device_id, text: redundancySubject(row), role: row.role, state: roleText(row), unit: row.unit });
+      state.redundancy!.set(`${row.device_id}|${row.kind}|${row.interface}|${row.group_id}`, { deviceId: row.device_id, text: redundancySubject(row), role: redundancyRole(row), state: roleText(row), unit: row.unit });
+    }
+    for (const [deviceId, tree] of spanningTrees(data.devices, data.spanningTree)) {
+      state.spanningTree!.set(deviceId, { rootMac: tree.root.mac, root: tree.root.name || tree.root.mac, blocked: tree.blocked });
     }
     for (const link of deriveLinks(data)) {
       const other = link.b.deviceId ?? link.b.external?.deviceId ?? null;
@@ -1730,6 +1767,7 @@ export class DeviceStore {
       declaredLinks: this.db.all<DeclaredLinkRow>(`SELECT * FROM declared_links WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
       vlans: this.db.all<VlanRow>(`SELECT * FROM vlans WHERE device_id IN (${marks}) ORDER BY device_id, vlan_id`, ids),
       redundancy: this.db.all<RedundancyRow>(`SELECT * FROM redundancy WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
+      spanningTree: this.db.all<SpanningTreeRow>(`SELECT * FROM spanning_tree WHERE device_id IN (${marks}) ORDER BY device_id`, ids),
       accessPoints: this.db.all<AccessPointRow>(`SELECT * FROM access_points WHERE device_id IN (${marks}) ORDER BY device_id, id`, ids),
     };
     const { joins, devices: rows } = this.hybrid();

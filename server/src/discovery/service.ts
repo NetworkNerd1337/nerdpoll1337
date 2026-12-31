@@ -512,7 +512,8 @@ export class DiscoveryService {
 
     /** Fill in the address of a neighbor that reported none: the ARP entry for its chassis MAC, else its name in DNS. */
     const recoverAddresses = async (address: string, snapshot: DeviceSnapshot, node: WorkNode) => {
-      const arp = new Map(snapshot.arp.map((entry) => [entry.mac, entry.ip]));
+      // Its IPv4 address before an IPv6 one (#299).
+      const arp = new Map(snapshot.arp.toSorted((a, b) => Number(b.ip.includes(":")) - Number(a.ip.includes(":"))).map((entry) => [entry.mac, entry.ip]));
       for (const neighbor of snapshot.neighbors) {
         if (neighbor.remoteIp) continue;
         const label = neighbor.remoteName || neighbor.remoteChassisId;
@@ -521,7 +522,7 @@ export class DiscoveryService {
         if (fromArp) {
           neighbor.remoteIp = fromArp;
           neighbor.remoteIpSource = "arp";
-          log(`${address}: ${neighbor.protocol.toUpperCase()} neighbor ${label} reports no management address; its MAC ${mac} is ${fromArp} in the ARP table.`);
+          log(`${address}: ${neighbor.protocol.toUpperCase()} neighbor ${label} reports no management address; its MAC ${mac} is ${fromArp} in the ${fromArp.includes(":") ? "IPv6 neighbor" : "ARP"} table.`);
           continue;
         }
         const name = neighbor.remoteName.replace(/\(.*\)$/, "").trim();

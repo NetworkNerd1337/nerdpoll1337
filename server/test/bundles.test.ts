@@ -470,6 +470,7 @@ describe("bundles through a scan", () => {
           remoteDeviceId: ids[peer],
           remoteName: peer,
           remoteInterface: "Port-Channel2000",
+          blocked: [],
           members: [
             { localInterface: "Ethernet47", remoteInterface: "Ethernet47" },
             { localInterface: "Ethernet48", remoteInterface: "Ethernet48" },

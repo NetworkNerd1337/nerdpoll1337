@@ -3,6 +3,7 @@ import { PROTOCOL_NAME } from "../discovery/collect.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
 import { accessPointFinder } from "./accessPoints.js";
 import type { HybridJoin } from "./hybrid.js";
+import { blockedPorts } from "./spanningTree.js";
 import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
 /** Read from the device itself (SNMP, SSH, or gNMI), not from a cloud provider. */
@@ -58,6 +59,8 @@ export type DerivedLink = {
   inferred: boolean;
   /** For a port-channel link: the member ports at each end, in a's and b's order. */
   members?: { a: string; b: string }[];
+  /** The ends whose switch blocks the link by spanning tree (#300), so nothing passes over it. */
+  blocked?: ("a" | "b")[];
 };
 
 export const SUBNET_PREFIX = { 4: { min: 29, max: 31 }, 6: { min: 112, max: 127 } } as const;
@@ -466,5 +469,23 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       );
     }
   }
+  markBlocked(links, data, bundleOf);
   return links;
+}
+
+/** A port's name to compare: a Juniper switch runs spanning tree on the port's unit 0. */
+const portKey = (deviceId: number, name: string) => `${deviceId}|${canonicalInterface(name).replace(/\.0$/, "")}`;
+
+/** Mark the links a switch at either end blocks by spanning tree (#300). Only a neighbor's link: it is the one between two ports. */
+function markBlocked(links: DerivedLink[], data: LinkData, bundleOf: (deviceId: number, name: string) => string): void {
+  const blocked = new Set<string>();
+  for (const row of data.spanningTree ?? []) {
+    for (const port of blockedPorts(row)) blocked.add(portKey(row.device_id, bundleOf(row.device_id, port.interface) || port.interface));
+  }
+  if (blocked.size === 0) return;
+  for (const link of links) {
+    if (link.kind !== "cdp" && link.kind !== "lldp") continue;
+    const ends = (["a", "b"] as const).filter((end) => link[end].deviceId !== null && blocked.has(portKey(link[end].deviceId!, link[end].interface)));
+    if (ends.length > 0) link.blocked = ends;
+  }
 }

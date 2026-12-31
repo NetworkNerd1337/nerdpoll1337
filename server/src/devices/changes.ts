@@ -32,6 +32,7 @@ export type ChangeKind =
   | "peer_up"
   | "peer_down"
   | "redundancy_changed"
+  | "spanning_tree_changed"
   | "crypto_endpoint_new"
   | "crypto_endpoint_gone"
   | "crypto_certificate_changed"
@@ -65,6 +66,7 @@ export const CHANGE_KINDS: readonly ChangeKind[] = [
   "peer_up",
   "peer_down",
   "redundancy_changed",
+  "spanning_tree_changed",
   "crypto_endpoint_new",
   "crypto_endpoint_gone",
   "crypto_certificate_changed",
@@ -107,6 +109,8 @@ export type NetworkState = {
   peers: Map<string, { deviceId: number; text: string; up: boolean }>;
   /** Each device's place in its gateway groups and firewall pair (#296), by device id, kind, interface, and group. Absent in a state taken before there was any. */
   redundancy?: Map<string, { deviceId: number; text: string; role: string; state: string; unit: string }>;
+  /** Each switch's root bridge and blocked ports (#300), by device id. Absent in a state taken before there was any. */
+  spanningTree?: Map<number, { rootMac: string; root: string; blocked: { interface: string; state: string }[] }>;
   /** Each device's hardware (#132), by device id and componentKeys. Absent in a state taken before there was any. */
   components?: Map<string, { deviceId: number; label: string; model: string; serial: string; chassis: boolean }>;
   /** Each device's newest configuration backup (#134), by device id. Absent in a state taken before there was any. */
@@ -267,6 +271,20 @@ export function diffStates(
     const words = (item: { state: string; unit: string }) => `${item.state}${swapped ? ` (${item.unit} unit)` : ""}`;
     push("redundancy_changed", now.deviceId, now.text, words(was), words(now));
   }
+
+  // Spanning tree (#300): another root, or a port that starts or stops blocking. A port that went down stops too, but
+  // that is the port's own change.
+  for (const [deviceId, now] of after.spanningTree ?? new Map()) {
+    const was = before.spanningTree?.get(deviceId);
+    if (!was || !known(deviceId)) continue;
+    if (was.rootMac !== now.rootMac) push("spanning_tree_changed", deviceId, "", was.root, now.root);
+    const stateIn = (tree: typeof was, name: string) => tree.blocked.find((port) => port.interface === name)?.state;
+    for (const name of new Set([...was.blocked, ...now.blocked].map((port) => port.interface))) {
+      const up = (state: NetworkState) => state.interfaces.get(`${deviceId}|${name}`)?.oper === "up";
+      const [then, since] = [stateIn(was, name) ?? (up(before) ? "forwarding" : ""), stateIn(now, name) ?? (up(after) ? "forwarding" : "")];
+      if (then !== since && since) push("spanning_tree_changed", deviceId, name, then || "down", since);
+    }
+  }
   return events;
 }
 
@@ -295,6 +313,7 @@ const NOUNS: Record<ChangeKind, [string, string]> = {
   peer_up: ["routing peer up", "routing peers up"],
   peer_down: ["routing peer down", "routing peers down"],
   redundancy_changed: ["redundancy role changed", "redundancy roles changed"],
+  spanning_tree_changed: ["spanning tree change", "spanning tree changes"],
   crypto_endpoint_new: ["new crypto endpoint", "new crypto endpoints"],
   crypto_endpoint_gone: ["crypto endpoint gone", "crypto endpoints gone"],
   crypto_certificate_changed: ["certificate changed", "certificates changed"],
@@ -373,6 +392,8 @@ export function describeChange(event: Pick<ChangeEvent, "kind" | "subject" | "be
       return after === "gone" ? `routing peer ${subject} down: no longer reported` : `routing peer ${subject} down`;
     case "redundancy_changed":
       return `${subject}: ${before} → ${after}`;
+    case "spanning_tree_changed":
+      return subject ? `spanning tree on ${subject}: ${before} → ${after}` : `spanning tree root ${before} → ${after}`;
     case "crypto_endpoint_new":
       return `new endpoint ${subject}${after ? `: ${after}` : ""}`;
     case "crypto_endpoint_gone":

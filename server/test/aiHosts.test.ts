@@ -193,7 +193,7 @@ describe("hosts that discovery finds", () => {
         b: expect.objectContaining({ external: expect.objectContaining({ address: NAS, platform: "Synology DS923+", identified: { name: "Synology DiskStation", type: "storage", role: "server", vendor: "Synology", product: "DiskStation", operatingSystem: "DSM", source: "ai", by: "identified by AI" } }) }),
       }),
       {
-        kind: "port", inferred: true, label: "", members: [], a: { deviceId: sw, interface: "Ethernet3" },
+        kind: "port", inferred: true, label: "", members: [], blocked: [], a: { deviceId: sw, interface: "Ethernet3" },
         b: { deviceId: null, interface: "", external: { name: "", platform: "", role: "", address: PRINTER, deviceId: null, identified: { name: "Example Print MFP 9", type: "printer", role: "endpoint", vendor: "Example Print", product: "MFP 9", operatingSystem: "", source: "person", by: "named by admin" } } },
       },
     ]);

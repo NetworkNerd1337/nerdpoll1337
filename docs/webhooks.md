@@ -99,7 +99,7 @@ A webhook gets the events of every network, unless you limit it. Under **Network
 | `link.lost` | A link between two devices, or a [hybrid link](cloud.md#hybrid-links), is gone. | `dist1.example.com: link lost: Ethernet3 to access2 Gi1/0/1 (LLDP)` |
 | `peer.down` | An OSPF, BGP, EIGRP, or IS-IS session went down, or the device no longer reports it. Not for the sessions of a device that itself stopped answering. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 down` |
 | `peer.up` | A session that was down is up again. A session NerdPoll sees for the first time sends nothing. | `core1.example.com: routing peer BGP 203.0.113.45 AS 64500 up` |
-| `redundancy.changed` | A device became active or standby in a gateway group or a firewall pair. A failover is one event for each device. See [Redundancy](discovery.md#redundancy). | `core1.example.com: HSRP group 10 on Vlan10 (192.0.2.1): active → standby` |
+| `redundancy.changed` | A device became active or standby in a gateway group or a firewall pair, or primary or secondary in an MLAG pair. A failover is one event for each device. See [Redundancy](discovery.md#redundancy). | `core1.example.com: HSRP group 10 on Vlan10 (192.0.2.1): active → standby` |
 | `os.changed` | A device's OS version changed. | `core1.example.com: OS version 17.9.4a → 17.12.1` |
 | `serial.changed` | A device's serial number changed. | `core1.example.com: serial number LAB0000A001 → LAB0000A002: the hardware may have been replaced` |
 | `hardware.changed` | A [part](discovery.md#hardware) was added, removed, or replaced. | `core1.example.com: hardware removed: Power Supply 2 (PWR-C1-715WAC)` |
@@ -132,6 +132,7 @@ These kinds of change are on the **Changes** page and send no event:
 | --- | --- |
 | `interface_added`, `interface_removed`, `interface_status`, `interface_addresses` | On an access switch, they would send a message for every laptop. |
 | `link_gained`, `hybrid_link_gained`, `device_moved`, `device_seen_again` | They need nobody's attention. |
+| `spanning_tree_changed` | One new root would send a message for every switch. |
 | `host_key_changed` | The scan sends `host_key.changed` itself, at each scan that meets the other key. |
 | `crypto_endpoint_new`, `crypto_endpoint_gone`, `crypto_certificate_changed` | `crypto.drift` tells you what got weaker. |
 | `cabling_differs`, `cabling_cleared`, `ipplan_differs`, `ipplan_cleared` | The checks send `cabling.differs` and `ipplan.differs` themselves. |
