@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Brand } from "../components/Brand";
 import { Banner, Field } from "../components/ui";
 import { errorText, post } from "../lib/api";
+import { usePageTitle } from "../lib/pageTitle";
 import { useSession } from "../lib/session";
 import type { User } from "../lib/types";
 
 /** Shown when an administrator set a temporary password, and on the built-in admin's first sign-in. */
 export function ChangePasswordPage() {
+  usePageTitle("Choose a new password");
   const { user, setUser, signOut } = useSession();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");

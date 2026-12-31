@@ -38,6 +38,17 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Added:** the host keys of an SSH server that takes only post-quantum key exchange. A pinned host key is compared with them too.
 - **Changed:** the **Cluster** page has more room and a clearer order on every screen size.
 - **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
+- **Changed:** Catalyst switches and Juniper EX, QFX, and SRX devices that NerdPoll finds from now on have the role switch or firewall, not router. For one you already have, set the role on its page. See [How a device is recognized](docs/discovery.md#how-a-device-is-recognized).
+- **Changed:** after you sign in, NerdPoll opens the page you asked for. When your session has ended, the sign-in page says so and brings you back to where you were.
+- **Changed:** the browser's tab names the page or the device that is open.
+- **Changed:** a click outside a form no longer closes it once you have entered something.
+- **Changed:** messages in forms say what is wrong without the API's names of fields. The API's own answers are the same as before.
+- **Fixed:** the Map kept layer names of the drawing before when you chose another network.
+- **Fixed:** the **Networks** and **Users** lists put each button on a line of its own, and targets typed with commas and no spaces could push **Scan now** out of view.
+- **Fixed:** the text of the **Accept** dialog of a finding ran out of the dialog.
+- **Fixed:** a device's page was wider than a tablet or a small window.
+- **Fixed:** the page of a device or scan that no longer exists was empty. It says so now, with a link to the list.
+- **Fixed:** fields that cannot be changed look that way, every link at the top of **Settings & outputs** is in view, and a one-time password has a **Copy** button.
 
 ## 1.8.0 "Spyglass" - 2026-12-30
 

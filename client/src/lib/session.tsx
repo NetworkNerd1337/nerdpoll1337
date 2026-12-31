@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, get, onAuthProblem, post } from "./api";
+import { forgetPage } from "./returnTo";
 import { mayManageMibs } from "./roles";
 import type { NodeRole, User } from "./types";
 
@@ -16,6 +17,8 @@ type SessionValue = {
   masterName: string;
   /** What this NerdPoll is among distributed nodes (#162); null until the server has said. */
   nodeRole: NodeRole | null;
+  /** The session ended by itself, not by Sign out (#342): the sign-in page says so. */
+  ended: boolean;
   setUser: (user: User | null) => void;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -28,6 +31,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const [nodeRole, setNodeRole] = useState<NodeRole | null>(null);
   const [masterName, setMasterName] = useState("");
+  const [ended, setEnded] = useState(false);
+  const signedIn = useRef(false);
+  useEffect(() => {
+    signedIn.current = Boolean(user);
+    if (user) setEnded(false);
+  }, [user]);
 
   const refresh = useCallback(async () => {
     try {
@@ -38,7 +47,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       // A server that does not answer for a moment has not signed anyone out.
       if (error instanceof ApiError && error.code === "network") setUser((current) => current ?? null);
-      else setUser(null);
+      else {
+        if (signedIn.current) setEnded(true);
+        setUser(null);
+      }
     }
   }, []);
 
@@ -57,14 +69,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await post("/auth/logout");
     } finally {
+      forgetPage(true);
       setUser(null);
     }
   }, []);
 
   const value = useMemo(() => {
     const isClusterAdmin = user?.role === "admin";
-    return { user, isAdmin: isClusterAdmin && nodeRole !== "standby", canManageMibs: mayManageMibs(user?.role) && nodeRole !== "standby", isClusterAdmin, nodeRole, masterName, setUser, refresh, signOut };
-  }, [user, nodeRole, masterName, refresh, signOut]);
+    return { user, isAdmin: isClusterAdmin && nodeRole !== "standby", canManageMibs: mayManageMibs(user?.role) && nodeRole !== "standby", isClusterAdmin, nodeRole, masterName, ended, setUser, refresh, signOut };
+  }, [user, nodeRole, masterName, ended, refresh, signOut]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

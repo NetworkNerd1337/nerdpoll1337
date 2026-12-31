@@ -50,7 +50,7 @@ test("U4 Single sign-on on Users is set up with the provider's issuer, client, a
   await modal.getByLabel("Viewer groups").fill("nerdpoll-viewers");
   // Plain HTTP is refused until allowed: the lab's provider has no TLS.
   await modal.getByRole("button", { name: "Save single sign-on" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("issuer: Use an https:// address, or turn on Allow plain HTTP for single sign-on.");
+  await expect(modal.locator(".banner-error")).toHaveText("Use an https:// address, or turn on Allow plain HTTP for single sign-on.");
   await modal.getByText("Claims, scopes, and address").click();
   await modal.getByLabel("Allow plain HTTP for single sign-on").check();
   await expect(modal.locator(".banner-warn")).toContainText("the client secret and the sign-in code cross the network unencrypted");

@@ -83,6 +83,24 @@ test("M7 inferred links are dashed and the rest solid, and a port-channel is one
   expect(bundle[0]!.title).toMatch(/dist1\.example\.com Port-Channel2000 to dist2\.example\.com Port-Channel2000|dist2\.example\.com Port-Channel2000 to dist1\.example\.com Port-Channel2000/);
 });
 
+test("M22 choosing another network leaves nothing of the drawing before: each layer's name once, in its place", async ({ page }) => {
+  const networks = (await everything(api(page.request))).networks;
+  const bands = page.locator("svg.map .map-band");
+  const drawn = () => bands.evaluateAll((all) => all.map((band) => `${band.textContent} ${band.getAttribute("y") ?? band.getAttribute("transform")}`).sort());
+  const hq = networks.find((network) => network.name === "HQ devices")!;
+  await page.goto(`/map?networkId=${hq.id}`);
+  await expect(page.locator(".map-summary")).toContainText("HQ devices:");
+  const alone = await drawn();
+  expect(alone.length).toBeGreaterThan(1);
+
+  await page.goto("/map");
+  await expect(page.locator(".map-summary")).toContainText("All networks:");
+  expect((await drawn()).length).toBeGreaterThan(alone.length);
+  await page.getByLabel("Network", { exact: true }).selectOption({ label: "HQ devices" });
+  await expect(page.locator(".map-summary")).toContainText("HQ devices:");
+  await expect.poll(drawn).toEqual(alone);
+});
+
 test("M8 a click on a device opens its page; a neighbor NerdPoll did not poll opens nothing", async ({ page }) => {
   const topology = await everything(api(page.request));
   await page.goto("/map");

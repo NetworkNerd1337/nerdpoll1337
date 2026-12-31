@@ -386,7 +386,7 @@ function DiagramsDialog({ consumer, networks, onClose }: { consumer: Consumer; n
                   <td className="small">
                     <PlansCell checks={planChecks.filter((check) => check.diagramId === item.id)} />
                   </td>
-                  <td className="actions">
+                  <td className="actions wrap">
                     {item.sentAt ? (
                       <button
                         type="button"

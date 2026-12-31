@@ -628,7 +628,7 @@ NerdPoll stops rather than take over an object it did not create. Each conflict 
 | `NetBox <version> is older than NerdPoll supports. Use NetBox 4.0 or later.` | NetBox 3.x. | Upgrade NetBox. |
 | `Could not reach NetBox at <address>: …` | Wrong address, NetBox down, a firewall, or a certificate NerdPoll does not trust. | Open the address from the machine NerdPoll runs on. For a private CA, see [below](#a-netbox-with-a-private-ca). |
 | `NetBox answered 404 to /api/…. Check the address: it should be NetBox's own, without /api.` | The address is not NetBox's, or points at a path NetBox does not serve. | Use the address NetBox's web interface opens at. |
-| `url: Use an https:// address, or turn on Allow plain HTTP for this connection.` | An `http://` address. | Use `https://`, or allow plain HTTP for a NetBox on a network you control. |
+| `Use an https:// address, or turn on Allow plain HTTP for this connection.` | An `http://` address. | Use `https://`, or allow plain HTTP for a NetBox on a network you control. |
 | `The stored token cannot be read with this encryption key. Enter it again in Edit.` | NerdPoll runs with another encryption key than the one the token was saved with. | Enter the token again, or start NerdPoll with its old key. |
 | `This NetBox connection is turned off.` | **Sync now** on a connection that is off. | Tick **Enabled** in **Edit**. **Dry run** works either way. |
 

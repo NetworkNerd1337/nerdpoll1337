@@ -52,7 +52,7 @@ test("K18 Add feed refuses plain HTTP until it is allowed, sends only the chosen
   await expect(modal.getByRole("button", { name: "Save feed" })).toBeDisabled();
   await modal.locator(".check-grid").getByLabel("HQ devices", { exact: true }).check();
   await modal.getByRole("button", { name: "Save feed" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("url: Use an https:// address, or turn on Allow plain HTTP for this feed.");
+  await expect(modal.locator(".banner-error")).toHaveText("Use an https:// address, or turn on Allow plain HTTP for this feed.");
 
   await expect(modal.locator(".banner-warn")).toHaveCount(0);
   await modal.getByLabel("Allow plain HTTP for this feed").check();

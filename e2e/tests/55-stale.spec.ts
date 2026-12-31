@@ -54,7 +54,7 @@ test("Y1 the network form sets Stale after and Remove after, warns before remova
   await expect(modal.locator(".banner-warn")).toContainText("A completed scan deletes a device that has not answered for this many days");
   await modal.getByLabel("Remove after (days)").fill("30");
   await modal.getByRole("button", { name: "Save network" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("removeAfterDays: Remove after more days than Stale after, so a device is stale before it is removed.");
+  await expect(modal.locator(".banner-error")).toHaveText("Remove after more days than Stale after, so a device is stale before it is removed.");
 
   await modal.getByLabel("Remove after (days)").fill("60");
   await modal.getByLabel("Leave stale devices out of outputs").check();

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { copyText } from "../lib/copy";
 import type { DocsPage } from "../lib/docsLinks";
 import { dateTime, relativeTime } from "../lib/format";
+import { usePageTitle } from "../lib/pageTitle";
 import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
 import type { ScanStatus } from "../lib/types";
 import { AboutButton } from "./About";
@@ -53,6 +54,8 @@ export function Modal({
   // Parents pass a new onClose on every render (and pages re-render when they
   // poll). Keep it in a ref so the effect below runs once per opening: running
   // it again would move focus while the user types.
+  // A form something was entered in (#347): a click beside the dialog does not throw that away.
+  const entered = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -92,7 +95,7 @@ export function Modal({
     };
   }, []);
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => !alert && event.target === event.currentTarget && closeRef.current()}>
+    <div className="modal-backdrop" onMouseDown={(event) => !alert && !entered.current && event.target === event.currentTarget && closeRef.current()}>
       <div
         className={`modal${wide ? " wide" : ""}${narrow ? " narrow" : ""}`}
         role={alert ? "alertdialog" : "dialog"}
@@ -101,6 +104,7 @@ export function Modal({
         aria-describedby={describedBy}
         ref={ref}
         tabIndex={-1}
+        onChange={() => (entered.current = true)}
       >
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
@@ -458,6 +462,7 @@ export function Pager({ state, total, label = "Pages" }: { state: PageState; tot
 
 /** A page's title, its Docs button, and its own buttons. `docs` names the guide the button opens: every page has one. */
 export function PageHead({ title, docs, lead, children }: { title: string; docs: DocsPage; lead?: ReactNode; children?: ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="page-head">
       <div>
@@ -470,6 +475,19 @@ export function PageHead({ title, docs, lead, children }: { title: string; docs:
         {children}
       </div>
     </div>
+  );
+}
+
+/** A page whose device, scan, or other thing could not be read (#345): what it was, why, and the way back to its list. */
+export function MissingPage({ title, docs, error, children }: { title: string; docs: DocsPage; error: string; children: ReactNode }) {
+  return (
+    <>
+      <PageHead title={title} docs={docs} />
+      <Banner>{error}</Banner>
+      <section className="card">
+        <div className="empty">{children}</div>
+      </section>
+    </>
   );
 }
 

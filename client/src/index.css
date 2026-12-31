@@ -349,6 +349,17 @@ textarea {
   text-overflow: ellipsis;
 }
 
+/* A field that cannot be changed does not look like one that can (#349). */
+.input:disabled,
+.field input:not([type="checkbox"], [type="radio"]):disabled,
+.field select:disabled,
+.field textarea:disabled {
+  background-color: var(--bg-muted);
+  border-color: var(--line);
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
 /* A select box keeps the theme: its own arrow, never the browser's. */
 select {
   appearance: none;
@@ -1405,6 +1416,18 @@ tr.asked td {
   scrollbar-width: none;
 }
 
+/* With room for a second row, no link is out of view (#349). */
+@media (min-width: 720px) {
+  .settings-nav-links {
+    flex-wrap: wrap;
+  }
+}
+
+.settings-nav-all {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
 .settings-nav-links a {
   flex: none;
   padding: 0.25rem 0.6rem;
@@ -1583,6 +1606,12 @@ td.actions.stacked > .btn + .btn {
 td.actions.wrap .btn {
   white-space: nowrap;
   margin: 0.15rem 0 0.15rem 0.35rem;
+}
+
+/* Two buttons side by side where there is room (#343), so three of them do not make each row three buttons tall. */
+td.actions.pairs {
+  width: 13rem;
+  padding-left: 0.25rem;
 }
 
 /* On a narrow window a table keeps columns one can read, and scrolls sideways in its frame. */
@@ -1942,7 +1971,13 @@ dl.facts dt {
 
 dl.facts dd {
   margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* An exact time is long: in a narrow card it goes on to a second line (#344). */
+dl.facts .when {
+  white-space: normal;
 }
 
 /* On a phone a label sits above its value, so a one-line time never widens the page (#101). */
@@ -1978,6 +2013,9 @@ dl.facts dd {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 1.25rem 1.4rem;
+  /* Not those of the table cell a dialog is opened from (#341). */
+  text-align: left;
+  white-space: normal;
 }
 
 .modal.wide {
@@ -3641,6 +3679,10 @@ svg.map text {
   padding: 0.6rem 0.75rem 0.6rem 0;
 }
 
+.scan-log.log-none {
+  padding-left: 0.75rem;
+}
+
 .scan-log .log-line {
   display: block;
   position: relative;
@@ -3793,6 +3835,10 @@ svg.map text {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: color-mix(in srgb, var(--bg-muted) 55%, transparent);
+}
+
+.form-grid + .crypto-estimate {
+  margin-top: 0.9rem;
 }
 
 .crypto-estimate .crypto-plan-numbers {
@@ -4350,7 +4396,7 @@ td.actions .open-nerdgram + .btn {
 .nerdgram-cell {
   display: grid;
   gap: 0.5rem;
-  min-width: 9rem;
+  min-width: 7.25rem;
 }
 
 .nerdgram-cell .nerdgram-line {

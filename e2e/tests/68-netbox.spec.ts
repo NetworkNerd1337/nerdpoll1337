@@ -58,7 +58,7 @@ test("K23 Add NetBox refuses plain HTTP until it is allowed, never shows the tok
   await modal.getByLabel("Delete removed devices").uncheck();
   await modal.getByLabel("Sync after scans").uncheck();
   await modal.getByRole("button", { name: "Save connection" }).click();
-  await expect(modal.locator(".banner-error")).toHaveText("url: Use an https:// address, or turn on Allow plain HTTP for this connection.");
+  await expect(modal.locator(".banner-error")).toHaveText("Use an https:// address, or turn on Allow plain HTTP for this connection.");
   await modal.getByLabel("Allow plain HTTP for this connection").check();
   await expect(modal.locator(".banner-warn")).toContainText("Over plain HTTP, the API token and every device, address, and interface cross the network unencrypted");
   await modal.getByRole("button", { name: "Save connection" }).click();

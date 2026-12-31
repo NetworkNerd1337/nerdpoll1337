@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ProfileFields, type ProfileForm } from "../components/ProfileFields";
 import { SsoCard } from "../components/SsoCard";
-import { Banner, ExportLink, ConfirmButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, CopyButton, Empty, Field, Modal, PageHead, Pager, When, Dash } from "../components/ui";
 import { del, errorText, get, post, put } from "../lib/api";
 import { ROLE_CHOICES, ROLE_NAMES } from "../lib/roles";
 import { useSession } from "../lib/session";
@@ -50,9 +50,12 @@ export function UsersPage() {
         <Banner kind="warn">
           <strong>One-time password for {temporary.username}:</strong> <code>{temporary.password}</code>
           <p className="small gap-top">Give it to them over a safe channel. It is not shown again, and they must change it at first sign-in.</p>
-          <button type="button" className="btn btn-small" onClick={() => setTemporary(null)}>
-            Done
-          </button>
+          <div className="row">
+            <CopyButton text={temporary.password} />
+            <button type="button" className="btn btn-small" onClick={() => setTemporary(null)}>
+              Done
+            </button>
+          </div>
         </Banner>
       ) : null}
       <section className="card">
@@ -103,7 +106,7 @@ export function UsersPage() {
                   <td className="small">
                     <When at={user.lastLoginAt} />
                   </td>
-                  <td className="actions wrap">
+                  <td className="actions wrap pairs">
                     <button type="button" className="btn btn-small" onClick={() => setEditing(user)}>
                       Edit
                     </button>

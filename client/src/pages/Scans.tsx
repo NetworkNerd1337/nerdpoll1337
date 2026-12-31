@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ChangeTable } from "../components/ChangeTable";
 import { LogView } from "../components/LogView";
 import { OpenInNerdGram } from "../components/NerdGramLinks";
-import { Banner, ExportLink, ConfirmButton, Empty, PageHead, Pager, ResumedTag, StatusPill, When, useBusy, Dash } from "../components/ui";
+import { Banner, ExportLink, ConfirmButton, Empty, MissingPage, PageHead, Pager, ResumedTag, StatusPill, When, useBusy, Dash } from "../components/ui";
 import { errorText, get, post, query } from "../lib/api";
 import { startedBy } from "../lib/deviceMessages";
 import { CONTROLLERS, isController } from "../lib/controllers";
@@ -264,7 +264,12 @@ export function ScanDetailPage() {
   const [actionError, setActionError] = useState("");
   const { busy, run: once } = useBusy();
   const canControl = isAdmin || (nodeRole !== "standby" && settings.data?.settings.allowUserScans === true);
-  if (error && !data) return <Banner>{error}</Banner>;
+  if (error && !data)
+    return (
+      <MissingPage title="Scan" docs="scan" error={error}>
+        NerdPoll keeps the newest scans of each network and deletes older ones. <Link to="/scans">See all scans</Link>
+      </MissingPage>
+    );
   if (!data) return <Empty>Loading scan…</Empty>;
   const { run } = data;
   const active = run.status === "running" || run.status === "queued";
