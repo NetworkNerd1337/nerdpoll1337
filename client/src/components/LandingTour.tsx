@@ -148,7 +148,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: "Discover",
     items: [
       { title: "On a schedule or on demand", text: "Scan CIDR blocks, ranges, or names, and follow CDP and LLDP neighbors to new devices." },
-      { title: "Down to the details", text: "Port-channels, VLANs, VRFs, and OSPF and BGP peers, over IPv4 and IPv6." },
+      { title: "Down to the details", text: "Port-channels, VLANs, VRFs, routing peers, redundant gateways, firewall pairs, and access points." },
       { title: "Cloud to ground", text: "VPN tunnels and BGP sessions in the cloud, joined to the routers at their other end." },
       { title: "Unknown hosts", text: "An AI model, on your own computer or in the cloud, suggests what they are. Off until you turn it on." },
     ],

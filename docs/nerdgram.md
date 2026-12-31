@@ -181,7 +181,7 @@ A [rename](#renames) is the one time another diagram changes: NerdGram updates t
 
 | View | What NerdGram draws |
 | --- | --- |
-| **Layer 2 (links)** | Devices and the links between them, with interface names on each end. CDP and LLDP links are solid. Inferred OSPF, BGP, and shared-subnet links are dashed. |
+| **Layer 2 (links)** | Devices and the links between them, with interface names on each end. CDP and LLDP links are solid. Inferred routing and shared-subnet links are dashed. |
 | **Layer 3 (subnets)** | Devices joined by their IPv4 and IPv6 subnets. Two interfaces in one `/30` or `/31` are a link. A larger subnet shared by several devices is drawn as a segment. |
 | **Layered (both)** | One diagram with the Layer 2 links and the Layer 3 edges, tagged so you can switch layers in NerdGram. |
 
@@ -229,9 +229,12 @@ NerdGram stores the JSON beside the diagram and regenerates the diagram's genera
 
 Each polled device is sent with its short host name, platform, model, role, site, and management address. When two devices share a short name, the second is sent as `core1-2`.
 
+A gateway that shares an address over HSRP or VRRP, or a firewall in a pair, says what it does after its platform: `Cisco IOS-XE, HSRP active` or `FortiOS, HA standby`. See [Redundancy](discovery.md#redundancy).
+
 The diagram also shows the edge of what was scanned, as extra devices:
 
-- **Neighbors that were not polled:** CDP, LLDP, and OSPF neighbors and BGP peers, with what was reported about them.
+- **Neighbors that were not polled:** CDP and LLDP neighbors and routing neighbors, with what was reported about them.
+- **An access point** that a switch sees has the name and model [its wireless controller](discovery.md#access-points) gives.
 - **A BGP peer** is described as `BGP peer, AS <number>`.
 - **An OSPFv3 neighbor known only by router ID** is named by that router ID, as `OSPFv3 neighbor, router ID <id>`.
 - **A routing neighbor that was not polled** is one device per VRF.
@@ -267,10 +270,10 @@ There is one link per pair of interfaces. A link that both devices report is sen
 | --- | --- | --- |
 | 1 | Cloud links: a subnet to its gateway, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a VNet peering | Solid |
 | 2 | CDP and LLDP links | Solid |
-| 3 | OSPF and BGP adjacencies, and point-to-point subnets that two polled devices share | Dashed |
+| 3 | OSPF, BGP, EIGRP, and IS-IS adjacencies, and point-to-point subnets that two polled devices share | Dashed |
 | 4 | A host identified by AI, on the switch port it was learned on | Dashed |
 
-- **Inferred links** are those in the third and fourth rows. Those in the third are added only between devices not already joined, with `inferred: true` and a label such as `OSPF`, `OSPFv3`, `BGP AS 64500`, or `subnet 198.51.100.72/30`.
+- **Inferred links** are those in the third and fourth rows. Those in the third are added only between devices not already joined, with `inferred: true` and a label such as `OSPF`, `OSPFv3`, `BGP AS 64500`, `EIGRP AS 100`, `IS-IS`, or `subnet 198.51.100.72/30`.
 - **OSPFv3 over link-local addresses:** two routers are paired by router ID. See [IPv6 routing peers](discovery.md#ipv6-routing-peers).
 - **A port-channel** is one link between the two port-channel interfaces, not one per member port. Its label gives the member count, such as `LAG, 2 members`.
 - **VRFs:** a subnet link within one VRF names it, as in `subnet 203.0.113.200/30, VRF GUEST`. Two interfaces in different VRFs are never linked.

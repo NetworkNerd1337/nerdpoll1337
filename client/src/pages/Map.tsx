@@ -694,6 +694,10 @@ function Drawing({
                     <text className="map-note" y={54}>
                       {node.stale ? "stale" : node.elsewhere ? "other network" : node.identified ? short(node.identified === node.name ? node.address : node.identified) : NOTE[node.status]}
                     </text>
+                  ) : node.redundancy ? (
+                    <text className="map-note" y={54}>
+                      {short(node.redundancy)}
+                    </text>
                   ) : null}
                 </g>
               );
@@ -774,7 +778,7 @@ function Legend({ ai, named }: { ai: boolean; named: boolean }) {
         <span className="map-line" aria-hidden="true" /> CDP, LLDP, or cloud link
       </li>
       <li>
-        <span className="map-line map-line-inferred" aria-hidden="true" /> Inferred: OSPF, BGP, {identified ? "shared subnet, or a host on its switch port" : "or shared subnet"}
+        <span className="map-line map-line-inferred" aria-hidden="true" /> Inferred: routing neighbors, {identified ? "shared subnet, or a host on its switch port" : "or shared subnet"}
       </li>
       <li>
         <span className="map-line map-line-bundle" aria-hidden="true" /> Port-channel
@@ -835,6 +839,7 @@ function MapTables({ model, marks, kind }: { model: { nodes: MapNode[]; links: M
                 <td>
                   {node.status === "neighbor" ? <span className="muted">{node.elsewhere ? "in a network not drawn" : node.identified ? `${node.identifiedBy}, not polled` : "neighbor, not polled"}</span> : <StatusPill status={node.status} />}
                   {node.stale ? <span className="pill pill-warn">stale</span> : null}
+                  {node.redundancy ? <span className="muted small">{` ${node.redundancy}`}</span> : null}
                 </td>
                 {marks ? <td>{markText(node.id)}</td> : null}
               </tr>
@@ -954,6 +959,7 @@ function Icon({ icon }: { icon: MapIcon }) {
 
 function nodeText(node: MapNode): string {
   const parts = [node.role || "no role", node.elsewhere ? "in a network not drawn" : STATUS_TEXT[node.status]];
+  if (node.redundancy) parts.push(node.redundancy);
   if (node.stale) parts.push("stale");
   if (node.identified) parts.push(node.identified === node.name ? node.identifiedBy : namedByAi(node) ? `identified by AI as ${node.identified}` : `identified as ${node.identified}, ${node.identifiedBy}`);
   if (node.address) parts.push(node.address);
@@ -1034,7 +1040,7 @@ function svgLegend(kind: OverlayKind, full: View): { group: SVGGElement; height:
     { label: "Stale: dashed outline", cls: "key-stale" },
     { label: "Neighbor NerdPoll did not poll", cls: "key-neighbor" },
     { label: "CDP, LLDP, or cloud link", cls: "key-link", line: true },
-    { label: "Inferred: OSPF, BGP, shared subnet, or a host on a switch port", cls: "key-inferred", line: true },
+    { label: "Inferred: routing, shared subnet, or a host on a switch port", cls: "key-inferred", line: true },
     { label: "Port-channel", cls: "key-bundle", line: true },
   ];
   const width = 250;

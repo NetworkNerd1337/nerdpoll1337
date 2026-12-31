@@ -301,6 +301,7 @@ It lists every address NerdPoll knows of and polls no device at, with how it was
 - For a neighbor or a host on a switch port, the row names the switch, the port, and the VLAN.
 - An address on a polled device's own interface belongs to that device, or to each device that has it. It is listed only where a crypto scan found it, and is never asked about.
 - A neighbor without an address is not listed.
+- An [access point](discovery.md#access-points) of a wireless controller NerdPoll polls is not listed: the controller says what it is.
 - A host leaves the list when NerdPoll polls it, or no longer finds it. One that answered TCP is kept as long as the [endpoint retention](discovery.md#how-many-endpoints-are-kept-and-for-how-long) says.
 
 **CBOM** › **Unknown hosts** is the same list with only the hosts crypto scans found. That tab is there while AI identification is on.

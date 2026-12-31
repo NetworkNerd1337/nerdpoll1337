@@ -17,8 +17,9 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
   "device.removed": "A device is removed",
   "device.no_access": "A device that was up answers, but gives no management access",
   "link.lost": "A link is lost",
-  "peer.down": "A routing session (OSPF or BGP) goes down, or is no longer reported",
+  "peer.down": "A routing session (OSPF, BGP, EIGRP, or IS-IS) goes down, or is no longer reported",
   "peer.up": "A routing session that was down is up again",
+  "redundancy.changed": "A device becomes active or standby: a failover of a firewall pair, or of a shared gateway address",
   "os.changed": "A device's OS version changes",
   "serial.changed": "A device's serial number changes: it may have been replaced",
   "hardware.changed": "A device's hardware changes: a part is added, removed, or replaced",
@@ -41,7 +42,7 @@ export const WEBHOOK_EVENT_LABEL: Record<WebhookEventName, string> = {
 
 const EVENTS = Object.keys(WEBHOOK_EVENT_LABEL) as WebhookEventName[];
 /** A new endpoint starts with the events that need someone's attention. */
-const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "device.no_access", "peer.down", "serial.changed", "config.changed", "config.rule_broken", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
+const DEFAULT_EVENTS: WebhookEventName[] = ["device.unreachable", "device.back", "device.no_access", "peer.down", "redundancy.changed", "serial.changed", "config.changed", "config.rule_broken", "host_key.changed", "scan.failed", "sync.failed", "feed.failed", "netbox.failed", "cloud.failing", "crypto.certificate_expiring", "crypto.drift", "cabling.differs", "ipplan.differs", "node.offline", "node.back", "cluster.master_changed"];
 
 const FORMAT_LABEL: Record<WebhookFormat, string> = { json: "JSON (NerdPoll)", slack: "Slack", teams: "Microsoft Teams" };
 

@@ -23,7 +23,7 @@ import { CHECKPOINT_INTERVAL_MS, fingerprint, LowWater, readStored, stateFromJso
 import type { ScanRunRow, ScanRunStore } from "../scans/store.js";
 import type { SettingsStore } from "../settings/store.js";
 import { eventsFromChanges, type WebhookBatch } from "../webhooks/events.js";
-import type { DeviceSnapshot } from "./collect.js";
+import { PROTOCOL_NAME, type DeviceSnapshot } from "./collect.js";
 import { canonicalIp, ipFamily, isLocalOnly, normalizeMac } from "./ip.js";
 import { HostPoller, type CredentialTestResult, type DeviceCredential, type FoundDevice, type PollJob, type PollerDeps, type Stop } from "./poller.js";
 import { ArpAddresses, edgeEndpoints } from "./endpoints.js";
@@ -547,7 +547,7 @@ export class DiscoveryService {
         // An OSPFv3 neighbor's link-local address (fe80::/10) is no place to poll it at.
         ...snapshot.routingPeers
           .filter((peer) => peer.up && !(ipFamily(peer.remoteAddress) === 6 && isLocalOnly(peer.remoteAddress)))
-          .map((peer) => ({ ip: peer.remoteAddress, name: "", kind: `${peer.protocol.toUpperCase()} ${peer.protocol === "bgp" ? "peer" : "neighbor"}` })),
+          .map((peer) => ({ ip: peer.remoteAddress, name: "", kind: `${PROTOCOL_NAME[peer.protocol]} ${peer.protocol === "bgp" ? "peer" : "neighbor"}` })),
       ];
       for (const candidate of candidates) {
         const ip = candidate.ip;
@@ -697,9 +697,10 @@ export class DiscoveryService {
         devicesFound += 1;
         if (result.isNew) devicesNew += 1;
         const peers = snapshot.routingPeers.length > 0 ? `, ${count(snapshot.routingPeers.length, "routing neighbor")}` : "";
+        const managed = snapshot.accessPoints?.length ? `, ${count(snapshot.accessPoints.length, "access point")}` : "";
         log(
           `${address}: ${snapshot.sysName || "(no name)"}${identity.platform ? `, ${identity.platform}` : ""}${snmpCredential ? "" : found.gnmiCredentialId ? ", over gNMI" : ", over SSH"}${clustered ? `, by ${reader.name}` : ""}, ` +
-            `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${result.isNew ? " (new)" : ""}.`,
+            `${count(snapshot.interfaces.length, "interface")}, ${count(snapshot.neighbors.length, "neighbor")}${peers}${managed}${result.isNew ? " (new)" : ""}.`,
         );
         if (configBackups && !scan.cancelled) await this.backupConfig(reader, address, result.id, identity.platform, found, sshCredentials, run.id, log, scan);
         if (collectEndpoints) {

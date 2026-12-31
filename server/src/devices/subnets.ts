@@ -227,10 +227,17 @@ export function buildAddressing(db: Database): Addressing {
     }
     subnet.search = [subnet.cidr, subnet.vrf, ...all.flatMap((item) => item.devices.map((device) => device.name))].join("\n").toLowerCase();
   }
+  // The members of a gateway group share its address on purpose (#296).
+  const shared = new Set(
+    db
+      .all<{ device_id: number; address: string }>("SELECT r.device_id, a.value AS address FROM redundancy r, json_each(r.addresses) a WHERE a.type = 'text'")
+      .map((row) => `${row.device_id} ${row.address}`),
+  );
+  const onPurpose = (item: BuiltDuplicate) => item.devices.every((device) => shared.has(`${device.id} ${item.address}`));
   return {
     subnets: [...subnets.values()].sort((a, b) => compareCidr(a.cidr, b.cidr) || a.networkName.localeCompare(b.networkName) || a.vrf.localeCompare(b.vrf)),
     vlans: vlansInUse(db, subnets.values()),
-    duplicates: [...held.values()].filter((item) => item.devices.length > 1).sort((a, b) => compareAddress(a.address, b.address) || a.networkName.localeCompare(b.networkName) || a.vrf.localeCompare(b.vrf)),
+    duplicates: [...held.values()].filter((item) => item.devices.length > 1 && !onPurpose(item)).sort((a, b) => compareAddress(a.address, b.address) || a.networkName.localeCompare(b.networkName) || a.vrf.localeCompare(b.vrf)),
     unplaced: [...unplaced.values()],
   };
 }

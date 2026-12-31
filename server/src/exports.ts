@@ -8,6 +8,8 @@
  * only whether one is set, and the users export holds no password, MFA
  * secret, or recovery code.
  */
+import type { AccessPointSnapshot } from "./discovery/accessPoints.js";
+import type { DeviceRedundancy } from "./devices/redundancy.js";
 import type { Response } from "express";
 import { ACCEPTED_COLUMNS, acceptedCells, type Acceptance } from "./acceptances/store.js";
 import { toCsv } from "./crypto/csv.js";
@@ -120,7 +122,7 @@ export function inventoryEndpointsTable(items: { device: ExportDevice; endpoint:
 }
 
 /** The tables of a device's page that export on their own. */
-export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components"] as const;
+export const DEVICE_TABLES = ["interfaces", "neighbors", "routingPeers", "links", "vlans", "endpoints", "components", "redundancy", "accessPoints"] as const;
 export type DeviceTableName = (typeof DEVICE_TABLES)[number];
 
 export type DeviceTables = {
@@ -160,6 +162,8 @@ export type DeviceTables = {
   vlans: { id: number; name: string }[];
   endpoints: PublicEndpoint[];
   components: PublicComponent[];
+  redundancy: DeviceRedundancy[];
+  accessPoints: AccessPointSnapshot[];
 };
 
 /** One table of a device's page. */
@@ -235,6 +239,27 @@ export function deviceTable(name: DeviceTableName, data: DeviceTables): Table {
           item.firstSeenAt,
           item.lastSeenAt,
         ]),
+      };
+    case "redundancy":
+      return {
+        header: ["kind", "interface", "group", "addresses", "role", "state", "priority", "unit", "mode", "otherMembers"],
+        rows: data.redundancy.map((item) => [
+          item.kind,
+          item.interface,
+          item.group,
+          item.addresses.join(" "),
+          item.role,
+          item.state,
+          item.priority,
+          item.unit,
+          item.mode,
+          [...item.members.map((member) => member.name), ...item.others.map((other) => other.name || other.serial || other.address)].filter(Boolean).join(" "),
+        ]),
+      };
+    case "accessPoints":
+      return {
+        header: ["name", "model", "serial", "mac", "ethernetMac", "ip", "osVersion", "location", "status"],
+        rows: data.accessPoints.map((item) => [item.name, item.model, item.serial, item.mac, item.ethernetMac, item.ip, item.osVersion, item.location, item.status]),
       };
   }
 }

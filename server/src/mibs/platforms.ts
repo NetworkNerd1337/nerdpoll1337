@@ -48,6 +48,9 @@ const UBIQUITI = [`${E}.41112`, `${E}.10002`, GENERIC];
 const DOTTED = /(\d+(?:\.\d+){2,})/;
 
 const BY_OID: PlatformRule[] = [
+  // Cisco Identity Services Engine (#294): its appliances, by CISCO-PRODUCTS-MIB. Some releases leave sysDescr empty, or give Linux's.
+  { oid: ["1423", "1424", "1425", "1426", "2139", "2266", "2784", "2785"].map((product) => `${E}.9.1.${product}`), platform: "Cisco ISE", version: /Version:?\s+(\d+(?:\.\d+)+)/i, role: "server" },
+
   // Fortinet. sysDescr is a text the administrator writes, and often empty.
   { oid: [`${E}.12356.101.1`, `${E}.12356.15`], platform: "FortiOS", version: /Forti\S+\s+v(\d+\.\d+\.\d+)/i, role: "firewall" },
   { oid: [`${E}.12356.106`], platform: "FortiSwitchOS", version: /Forti\S+\s+v(\d+\.\d+\.\d+)/i, role: "switch" },
@@ -156,6 +159,8 @@ const BY_OID: PlatformRule[] = [
 ];
 
 const BY_DESCRIPTION: PlatformRule[] = [
+  // The Catalyst 9800 runs IOS-XE and is a wireless controller (#295).
+  { pattern: /\bC9800/, platform: "Cisco IOS-XE", version: /Version\s+([\w.()-]+)/i, role: "wireless" },
   // Many IOS-XE releases call themselves "Cisco IOS Software" in sysDescr (#291). Their image, their release's name in
   // brackets, or a version from 16 on tells them from classic IOS, which ends at 15.
   {
@@ -164,7 +169,12 @@ const BY_DESCRIPTION: PlatformRule[] = [
     version: /Version\s+([\w.()-]+)/i,
   },
   { pattern: /Cisco IOS XR|IOS-XR/i, platform: "Cisco IOS-XR", version: /Version\s+([\w.()-]+)/i, role: "router" },
+  // MDS before NX-OS, up to release 3 (#294).
+  { pattern: /SAN-OS/i, platform: "Cisco SAN-OS", version: /Version\s+([\w.()-]+)/i, role: "switch" },
   { pattern: /NX-OS|Cisco Nexus/i, platform: "Cisco NX-OS", version: /Version\s+([\w.()-]+)/i, role: "switch" },
+  // Before the ASA: Firepower Threat Defense names the ASA version in it too (#294).
+  { pattern: /(?:Firepower|Secure Firewall) Threat Defense/i, platform: "Cisco FTD", version: /Threat Defense[^,]*,\s*Version\s+(\d+(?:\.\d+)+)/i, role: "firewall" },
+  { pattern: /Identity Services Engine/i, platform: "Cisco ISE", version: /Version:?\s+(\d+(?:\.\d+)+)/i, role: "server" },
   { pattern: /Adaptive Security Appliance|Cisco ASA/i, platform: "Cisco ASA", version: /Version\s+([\w.()-]+)/i, role: "firewall" },
   { pattern: /Cisco Controller|AireOS/i, platform: "Cisco AireOS", role: "wireless" },
   { pattern: /Cisco IOS Software|Cisco Internetwork Operating System/i, platform: "Cisco IOS", version: /Version\s+([\w.()-]+)/i },

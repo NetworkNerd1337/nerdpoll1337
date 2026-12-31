@@ -6,7 +6,12 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
-_No unreleased items._
+- **Added:** the access points behind Cisco (AireOS and Catalyst 9800) and Aruba wireless controllers. A controller's page lists each one with its status, model, serial number, address, and version. The search finds an access point by any of its names and addresses, and a switch port that leads to one says which it is, also in diagrams. See [Access points](docs/discovery.md#access-points).
+- **Added:** which gateway of an HSRP or VRRP group, and which firewall of a high-availability pair, is active. It covers Fortinet, Palo Alto Networks, Cisco ASA and Firepower Threat Defense, Check Point, and Sophos. It is on the device's page, the Map, and NerdGram diagrams. A failover is a change in the history, and a new webhook event, `redundancy.changed`. An existing webhook gets it once you tick it. See [Redundancy](docs/discovery.md#redundancy).
+- **Added:** EIGRP and IS-IS neighbors, with links between the routers they join.
+- **Added:** VRFs of older Cisco devices, and Cisco BGP sessions inside a VRF, over SNMP. If your SNMP view is limited, see [MIBs to allow in the read view](docs/discovery.md#mibs-to-allow-in-the-read-view) for this and the three above.
+- **Added:** Cisco Firepower Threat Defense, SAN-OS on older MDS switches, and ISE are named as what they are, with their role. The next scan corrects those you have. A Catalyst 9800 that NerdPoll finds from now on has the role wireless, not router. For one you already have, set the role on its page.
+- **Changed:** an address that gateways share on purpose is no longer listed as a duplicate address.
 
 ## 1.8.0 "Spyglass" - 2026-12-30
 

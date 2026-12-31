@@ -68,6 +68,7 @@ Every plan below is built. Each step was its own issue and pull request. What is
 | #218, HTTPS | Certificates, keys, and the trust store (#219, `server/src/https/`), the one listener for HTTP and TLS (#220), the card and the certificate guide (#221), expiry warnings, metrics, and `docs/https.md` (#222). Restart help (#226), generated certificates and their renewal (#223, `https/generate.ts`), the daily expiry check and the dashboard warning (#224). The signing request for a CA (#278, `https/csr.ts`) |
 | #231 to #234, the interface | The menu, the settings pages, and the dashboard in NerdGram's pattern (`components/Sidebar.tsx`, `lib/menu.ts`, `components/FoldCard.tsx`), one look for the same feature on every page |
 | #286, vendor MIBs | A MIB reader of our own in place of net-snmp's, which froze the server and refused correct files. Import in any order after a review, replace, and delete with what loses its name. Vendors and models named from MIBs, never over NerdPoll's own table |
+| #294 to #297, depth over SNMP | Cisco's other platforms, access points behind wireless controllers (`discovery/accessPoints.ts`, `devices/accessPoints.ts`), HSRP, VRRP, and firewall pairs (`discovery/redundancy.ts`, `devices/redundancy.ts`), EIGRP, IS-IS, and Cisco's VRFs. An access point is part of its controller, never a device. A pair's peer that the firewall does not name is said to be unknown, never guessed |
 | #243, the guides in the app | The **Docs** button on every page and the docs tab, as in NerdGram, with a Markdown renderer of our own |
 
 ### Polling agents

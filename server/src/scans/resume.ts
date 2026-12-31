@@ -49,18 +49,19 @@ type StoredState = {
   interfaces: [string, NetworkState["interfaces"] extends Map<string, infer V> ? V : never][];
   links: [string, NetworkState["links"] extends Map<string, infer V> ? V : never][];
   peers: [string, NetworkState["peers"] extends Map<string, infer V> ? V : never][];
-  /** Hardware and configuration backups. A state an older version stored has neither. */
+  /** Hardware, redundancy, and configuration backups. A state an older version stored may lack them. */
   components?: [string, NonNullable<NetworkState["components"]> extends Map<string, infer V> ? V : never][];
+  redundancy?: [string, NonNullable<NetworkState["redundancy"]> extends Map<string, infer V> ? V : never][];
   configs?: [number, NonNullable<NetworkState["configs"]> extends Map<number, infer V> ? V : never][];
 };
 
 /** A network's state (change history's "before") as JSON, and back. */
 export function stateToJson(state: NetworkState): StoredState {
-  return { devices: [...state.devices], interfaces: [...state.interfaces], links: [...state.links], peers: [...state.peers], components: [...(state.components ?? [])], configs: [...(state.configs ?? [])] };
+  return { devices: [...state.devices], interfaces: [...state.interfaces], links: [...state.links], peers: [...state.peers], components: [...(state.components ?? [])], redundancy: [...(state.redundancy ?? [])], configs: [...(state.configs ?? [])] };
 }
 
 export function stateFromJson(stored: StoredState): NetworkState {
-  return { devices: new Map(stored.devices), interfaces: new Map(stored.interfaces), links: new Map(stored.links), peers: new Map(stored.peers), components: new Map(stored.components ?? []), configs: new Map(stored.configs ?? []) };
+  return { devices: new Map(stored.devices), interfaces: new Map(stored.interfaces), links: new Map(stored.links), peers: new Map(stored.peers), components: new Map(stored.components ?? []), redundancy: new Map(stored.redundancy ?? []), configs: new Map(stored.configs ?? []) };
 }
 
 /** What a discovery scan began from (#110), stored once when it starts. */

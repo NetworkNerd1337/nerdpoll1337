@@ -267,6 +267,7 @@ A [stale](discovery.md#stale-devices) device's row is dimmed, with a `stale` pil
 - a device's name, host name, management address, role, vendor, platform, OS version, model, serial number, location, and site;
 - the name, description, MAC address, or IPv4 or IPv6 address of any of its interfaces, such as a loopback or a circuit ID in a port description;
 - the serial number of a part in its [hardware](discovery.md#hardware), such as a module, power supply, or optic;
+- the name, serial number, MAC address, or IP address of an [access point](discovery.md#access-points) it manages;
 - an [endpoint's](discovery.md#endpoints) MAC address (in any common form) or IP address. It lists the switch the host is plugged into.
 
 A MAC address matches in any common form, and an IPv6 address in any way of writing it.
@@ -407,17 +408,31 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 - Each has the local and remote interfaces, the neighbor's address and platform, and how it was learned (`LLDP · SNMP`, `CDP · SSH`, and so on).
 - A neighbor that NerdPoll also polled links to its page.
 - An address NerdPoll found itself, because the neighbor reported none, says `found by ARP` or `found by DNS`.
+- An access point has the name, model, and serial number its wireless controller gives, and a link to the controller.
 
-**Routing peers** lists OSPF neighbors (OSPFv2 and OSPFv3) and BGP peers over IPv4 and IPv6.
+**Access points**, on a wireless controller: each access point it manages, with its status, model, serial number, address, MAC address, version, and location.
+
+- The card says how many are down.
+- **Filter access points** matches any of those. **Export CSV** downloads every access point.
+- See [Access points](discovery.md#access-points).
+
+**Redundancy**, on a gateway that shares an address over HSRP or VRRP, or a firewall in a pair:
+
+- Each group has its protocol and number, interface, shared address, and priority.
+- **This device** says whether it is active or standby.
+- **Other members** names the others and what they do, linked when NerdPoll polls them. When a firewall does not say which device its peer is, the card says so.
+- See [Redundancy](discovery.md#redundancy).
+
+**Routing peers** lists OSPF neighbors (OSPFv2 and OSPFv3), BGP peers over IPv4 and IPv6, and EIGRP and IS-IS neighbors.
 
 | Column | What it shows |
 | --- | --- |
 | Local interface | The interface the session is on. |
 | Neighbor address | Linked when NerdPoll polled the neighbor, or when a [hybrid link](cloud.md#hybrid-links) joins it to a cloud gateway. A link-local address is marked `link-local`. |
 | VRF | Shown when any peer is in one. |
-| Router ID | For a neighbor with no address of its own, linked to the router that has that ID. |
+| Router ID | For a neighbor with no address of its own, linked to the router that has that ID. For IS-IS, the system ID. |
 | **Own router ID** | The device's own, shown when any session reports one. |
-| AS and state | The neighbor's AS, and whether the session is up or down. |
+| AS and state | The neighbor's AS (for EIGRP, the AS both share), and whether the session is up or down. |
 | Learned by | SNMP, SSH, gNMI, AWS, Azure, or GCP. |
 
 Cloud gateways and routers list their BGP sessions here too:
@@ -428,7 +443,7 @@ Cloud gateways and routers list their BGP sessions here too:
 
 **Links** lists the lines NerdGram draws for this device, with the interface at each end and the label.
 
-- They are cloud, CDP, and LLDP links, and inferred OSPF, OSPFv3, BGP, and shared-subnet links. See [Links](discovery.md#links).
+- They are cloud, CDP, and LLDP links, and inferred routing (OSPF, OSPFv3, BGP, EIGRP, and IS-IS) and shared-subnet links. See [Links](discovery.md#links).
 - A port-channel is one link labeled `LAG, <n> members`, with its member ports listed under each end.
 - Two interfaces in different VRFs are never linked. See [VRFs](discovery.md#vrfs).
 - A VPN tunnel or circuit to a router NerdPoll polls in another network links to that router's page, and the router's page links back. See [Hybrid links](cloud.md#hybrid-links).
@@ -537,10 +552,11 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 | Grey, with `AI` | A host nobody polls, [identified by AI](ai.md#where-accepted-names-show) and accepted by a person. The name it was given is under it |
 | Grey, with `ID` | The same, [named by hand or from an IP plan](#unknown-hosts) |
 | `other network` | A device of a network not drawn, such as a cloud gateway at the end of a tunnel |
+| `HSRP active`, `HA standby`, and the like | What the device does in its gateway groups or firewall pair: see [Redundancy](discovery.md#redundancy) |
 
 **Links** follow the rule in [Links](discovery.md#links):
 
-- CDP, LLDP, and cloud links are solid. OSPF, BGP, and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
+- CDP, LLDP, and cloud links are solid. Routing and shared-subnet links are dashed, as inferred. So is the line from a switch port to an identified host.
 - A port-channel is one thicker line. Two links between the same devices curve apart.
 - Hover over a link for both ends' interfaces and its label.
 
@@ -548,7 +564,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 
 **Tables** shows the same devices and links as two tables. It is the map's text alternative for a screen reader, and a quick way to find one device.
 
-- **Devices:** each one's role, site, and status.
+- **Devices:** each one's role, site, and status, and whether it is active or standby in a group.
 - **Links:** each one's ends, how NerdPoll knows of it, and whether it is drawn solid or dashed.
 - **With an overlay on**, each table gains the overlay's column, and the tables list removed devices and lost links too.
 
@@ -979,6 +995,7 @@ One number in two networks is two VLANs.
 | Interfaces | Added, removed, up or down, or readdressed |
 | Links | Gained or lost |
 | Routing peers | Up or down |
+| Redundancy | A device that became active or standby in a gateway group or firewall pair |
 | Cryptography | Endpoints new or gone, and certificates changed, from crypto scans |
 | Plans | Differences from NerdGram's cable maps and IP plans, found and cleared |
 
@@ -1296,7 +1313,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | Where | Button | File |
 | --- | --- | --- |
 | **Devices** | **Export**: devices (CSV or JSON), interfaces, endpoints | `nerdpoll-devices.csv`, `.json`, `nerdpoll-interfaces.csv`, `nerdpoll-endpoints.csv` |
-| A device's page | **Export CSV** on Hardware, Neighbors, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
+| A device's page | **Export CSV** on Hardware, Neighbors, Access points, Redundancy, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
 | **Map** | **Download SVG**, **Download JSON** | The drawing, and the topology it is drawn from |
 | **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, and crypto settings |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |

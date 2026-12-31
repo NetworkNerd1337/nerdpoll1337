@@ -1,5 +1,7 @@
 import { roleFromCapabilities } from "../mibs/vendors.js";
+import { PROTOCOL_NAME } from "../discovery/collect.js";
 import { inSubnet, ipFamily, isLocalOnly, subnetOf } from "../discovery/ip.js";
+import { accessPointFinder } from "./accessPoints.js";
 import type { HybridJoin } from "./hybrid.js";
 import type { DeviceRow, InterfaceRow, NetworkData, RoutingPeerRow } from "./store.js";
 
@@ -15,9 +17,9 @@ const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.poll
  *   cdp, lldp  a neighbor the device reported. Drawn solid. Neighbors on the
  *              member ports of a port-channel (LAG) make one link between the
  *              two bundles, labeled with its member count, not one per port.
- *   ospf, bgp  a routing adjacency that is up, between interfaces that share a
- *              subnet. Drawn dashed (inferred): the adjacency is real, but a
- *              switch NerdPoll does not see may sit between the two ends.
+ *   ospf, bgp, a routing adjacency that is up, between interfaces that share a
+ *   eigrp,     subnet. Drawn dashed (inferred): the adjacency is real, but a
+ *   isis       switch NerdPoll does not see may sit between the two ends.
  *              A cloud router's BGP peer links only to a device NerdPoll
  *              knows: its tunnel or attachment already links to the far end.
  *   subnet     the only two polled devices with an address in a point-to-point
@@ -43,7 +45,7 @@ const isPolled = (device: Pick<DeviceRow, "polled_via">): boolean => device.poll
  * interfaces, the tunnel's link stands for both.
  */
 
-export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "subnet";
+export type LinkKind = "cloud" | "cdp" | "lldp" | "ospf" | "bgp" | "eigrp" | "isis" | "subnet";
 
 /** A far end outside the network. deviceId is set when it is a device NerdPoll holds in another network. */
 export type ExternalEnd = { key: string; label: string; platform: string; role: string; ip: string; deviceId?: number };
@@ -119,21 +121,21 @@ export type HybridLinkData = { joins: HybridJoin[]; devices: DeviceRow[] };
 /** The model of one network. declaredLinks and hybrid may be left out where there are none. */
 export type LinkData = Omit<NetworkData, "declaredLinks" | "hybrid"> & { declaredLinks?: NetworkData["declaredLinks"]; hybrid?: HybridLinkData };
 
-/** A session with no address to go by: an OSPFv3 neighbor known by router ID alone, or a peer at a link-local IPv6 address. */
+/** A session with no address to go by: an OSPFv3 or IS-IS neighbor known by router ID alone, or a peer at a link-local IPv6 address. */
 function addressless(peer: RoutingPeerRow): boolean {
   return !peer.remote_address || (ipFamily(peer.remote_address) === 6 && isLocalOnly(peer.remote_address));
 }
 
-/** A routing link's label: OSPF over IPv4 (OSPFv2) or IPv6 (OSPFv3), or BGP with the peer's AS. */
+/** A routing link's label: OSPF over IPv4 (OSPFv2) or IPv6 (OSPFv3), BGP with the peer's AS, EIGRP with the AS both share, or IS-IS. */
 export function routingLabel(peer: Pick<RoutingPeerRow, "protocol" | "remote_address" | "remote_as">): string {
   if (peer.protocol === "ospf") return ipFamily(peer.remote_address) === 4 ? "OSPF" : "OSPFv3";
-  return `BGP${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
+  return `${PROTOCOL_NAME[peer.protocol]}${peer.remote_as ? ` AS ${peer.remote_as}` : ""}`;
 }
 
-/** What an external routing peer is, for its node: BGP peer and AS, or OSPF neighbor and router ID, and the VRF. */
+/** What an external routing peer is, for its node: BGP peer and AS, or a neighbor and its router or system ID, and the VRF. */
 function peerPlatform(peer: RoutingPeerRow, vrf: string): string {
   return [
-    peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `${routingLabel(peer)} neighbor${peer.remote_id ? `, router ID ${peer.remote_id}` : ""}`,
+    peer.protocol === "bgp" ? `BGP peer${peer.remote_as ? `, AS ${peer.remote_as}` : ""}` : `${routingLabel(peer)} neighbor${peer.remote_id ? `, ${peer.protocol === "isis" ? "system" : "router"} ID ${peer.remote_id}` : ""}`,
     vrf ? `VRF ${vrf}` : "",
   ]
     .filter(Boolean)
@@ -266,6 +268,8 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
   }
 
   // 1. CDP and LLDP neighbors.
+  const networkOf = new Map(data.devices.map((row) => [row.id, row.network_id]));
+  const accessPointOf = accessPointFinder(data.accessPoints ?? [], (deviceId) => networkOf.get(deviceId));
   for (const neighbor of data.neighbors) {
     if (!deviceIds.has(neighbor.device_id) || !neighbor.local_interface || !neighbor.remote_interface) continue;
     const remoteId =
@@ -304,14 +308,16 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
       );
       continue;
     }
-    const label = shortName(neighbor.remote_name) || neighbor.remote_ip || neighbor.remote_chassis_id;
+    // An access point is what its controller says it is (#295).
+    const accessPoint = accessPointOf(neighbor);
+    const label = shortName(neighbor.remote_name) || accessPoint?.name || neighbor.remote_ip || neighbor.remote_chassis_id;
     if (!label) continue;
     const external: ExternalEnd = {
       key: label.toLowerCase(),
       label,
-      platform: neighbor.remote_platform.slice(0, 120),
-      role: roleFromCapabilities(neighbor.remote_capabilities),
-      ip: neighbor.remote_ip,
+      platform: accessPoint?.model || neighbor.remote_platform.slice(0, 120),
+      role: accessPoint ? "wireless" : roleFromCapabilities(neighbor.remote_capabilities),
+      ip: neighbor.remote_ip || accessPoint?.ip || "",
     };
     if (localBundle) {
       // A bundle to a device NerdPoll did not poll: one link, naming the far ports.
@@ -338,7 +344,7 @@ export function deriveLinks(data: LinkData): DerivedLink[] {
     if (external) link.b.interface = [...new Set(link.members!.map((pair) => pair.b))].join(", ");
   }
 
-  // 2. OSPF and BGP adjacencies that are up.
+  // 2. Routing adjacencies that are up.
   /** Each device's own router IDs: those its sessions report, and the IPv4 addresses it holds (a loopback is the usual router ID). */
   const ownIds = new Map<number, Set<string>>();
   const claim = (deviceId: number, id: string) => {

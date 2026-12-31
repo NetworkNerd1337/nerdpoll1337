@@ -54,7 +54,7 @@ test("N5 a network needs an SNMP credential or SSH discovery; with SSH discovery
   await modal.getByLabel("Lab SSH").check();
   await modal.getByLabel("Lab v2c").check();
   await modal.getByLabel("Timeout (ms)").fill("500");
-  await modal.getByText("Also poll CDP, LLDP, OSPF, and BGP neighbors").click();
+  await modal.getByText("Also poll CDP, LLDP, and routing").click();
   await expect(modal).toContainText("looked up in the device's ARP table by its MAC address, then by name in DNS");
   await modal.getByRole("textbox", { name: "Crawl scope" }).fill(WAN_SCOPE);
   await modal.getByRole("button", { name: "Save network" }).click();

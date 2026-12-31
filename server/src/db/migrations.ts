@@ -1985,4 +1985,68 @@ CREATE TABLE mib_vendors (
 );
 `,
   },
+  {
+    id: 68,
+    name: "Access points, redundancy, EIGRP, and IS-IS",
+    rebuild: true,
+    sql: `
+-- The access points a wireless controller manages (#295). device_id is the controller. None is a device of its own.
+CREATE TABLE access_points (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  mac TEXT NOT NULL,
+  ethernet_mac TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  os_version TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '' CHECK (status IN ('', 'up', 'down')),
+  UNIQUE (device_id, mac)
+);
+
+-- Shared gateway addresses and firewall pairs (#296): one row for each group or pair a device is in. addresses is a JSON
+-- array of texts, and peers one of {name, serial, address, state}.
+CREATE TABLE redundancy (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('hsrp', 'vrrp', 'ha')),
+  interface TEXT NOT NULL DEFAULT '',
+  group_id INTEGER,
+  addresses TEXT NOT NULL DEFAULT '[]',
+  role TEXT NOT NULL DEFAULT '' CHECK (role IN ('', 'active', 'standby')),
+  state TEXT NOT NULL DEFAULT '',
+  priority INTEGER,
+  unit TEXT NOT NULL DEFAULT '' CHECK (unit IN ('', 'primary', 'secondary')),
+  mode TEXT NOT NULL DEFAULT '',
+  peers TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX redundancy_device ON redundancy (device_id);
+
+-- routing_peers is rebuilt to allow EIGRP and IS-IS (#297).
+CREATE TABLE new_routing_peers (
+  id INTEGER PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('bgp', 'ospf', 'eigrp', 'isis')),
+  source TEXT NOT NULL CHECK (source IN ('snmp', 'ssh', 'gnmi', 'aws', 'azure', 'gcp')),
+  local_interface TEXT NOT NULL DEFAULT '',
+  local_address TEXT NOT NULL DEFAULT '',
+  remote_address TEXT NOT NULL DEFAULT '',
+  remote_id TEXT NOT NULL DEFAULT '',
+  remote_as INTEGER,
+  state TEXT NOT NULL DEFAULT '',
+  up INTEGER NOT NULL DEFAULT 0,
+  local_as INTEGER,
+  vrf TEXT NOT NULL DEFAULT '',
+  local_id TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO new_routing_peers (id, device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, local_as, vrf, local_id)
+SELECT id, device_id, protocol, source, local_interface, local_address, remote_address, remote_id, remote_as, state, up, local_as, vrf, local_id
+FROM routing_peers;
+DROP TABLE routing_peers;
+ALTER TABLE new_routing_peers RENAME TO routing_peers;
+CREATE INDEX routing_peers_device ON routing_peers (device_id);
+`,
+  },
 ];

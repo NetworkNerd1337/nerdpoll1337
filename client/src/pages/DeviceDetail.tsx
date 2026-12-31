@@ -6,6 +6,8 @@ import { DevicePlanFindings } from "../components/IpPlans";
 import { NerdGramFactsCard } from "../components/NerdGramFacts";
 import { ConfigCard } from "../components/ConfigCard";
 import { HardwareCard } from "../components/HardwareCard";
+import { AccessPointsCard } from "../components/AccessPointsCard";
+import { RedundancyCard } from "../components/RedundancyCard";
 import { ChangeTable } from "../components/ChangeTable";
 import { CertificateCell, EndpointDetail, HostKeysCell, NegotiatedCell, VersionChips } from "../components/CryptoBits";
 import { credentialAt } from "../components/CredentialLink";
@@ -17,7 +19,7 @@ import { pillClass, place } from "../lib/crypto";
 import { carriesVlan, dateTime, duration, isLinkLocal, peerProtocol, relativeTime, speed, switchportText } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePaged } from "../lib/paging";
-import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, Endpoint, RoutingPeer, Vlan } from "../lib/types";
+import type { CableCheck, CableFinding, PlanCheck, ChangeList, CloudDetails, CryptoEndpoint, KnownCrypto, Device, DeviceInterface, DeviceLink, DeviceNeighbor, DeviceRedundancy, Endpoint, RoutingPeer, Vlan } from "../lib/types";
 import { useLoad } from "../lib/useLoad";
 
 type Detail = {
@@ -27,10 +29,13 @@ type Detail = {
   vlans: Vlan[];
   neighbors: DeviceNeighbor[];
   routingPeers: RoutingPeer[];
+  redundancy: DeviceRedundancy[];
   links: DeviceLink[];
   /** How many NerdGram connections draw the device's network (#131). */
   nerdgramConnections: number;
   componentCount: number;
+  accessPointCount: number;
+  accessPointsDown: number;
   /** Configuration backups (#134): how many the device keeps, and whether its network takes them. */
   configCount: number;
   configBackups: boolean;
@@ -38,7 +43,7 @@ type Detail = {
   credentials: { id: number; name: string; kind: string }[];
 };
 
-const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", subnet: "Shared subnet" };
+const LINK_KIND: Record<DeviceLink["kind"], string> = { cloud: "Cloud", cdp: "CDP", lldp: "LLDP", ospf: "OSPF", bgp: "BGP", eigrp: "EIGRP", isis: "IS-IS", subnet: "Shared subnet" };
 
 const READ_BY: Record<Device["polledVia"], string> = { snmp: "SNMP", ssh: "SSH only (no SNMP answer)", gnmi: "gNMI (OpenConfig)", aws: "AWS", azure: "Azure", gcp: "GCP" };
 
@@ -309,6 +314,8 @@ export function DeviceDetailPage() {
 
       <NerdGramFactsCard device={device} connections={data.nerdgramConnections} isAdmin={isAdmin} />
       {data.componentCount > 0 ? <HardwareCard deviceId={device.id} count={data.componentCount} gnmi={device.polledVia === "gnmi"} /> : null}
+      {data.redundancy.length > 0 ? <RedundancyCard deviceId={device.id} items={data.redundancy} /> : null}
+      {data.accessPointCount > 0 ? <AccessPointsCard deviceId={device.id} count={data.accessPointCount} down={data.accessPointsDown} /> : null}
       {data.configCount > 0 || data.configBackups ? <ConfigCard deviceId={device.id} deviceName={device.name} /> : null}
 
       <section className="card">
@@ -339,8 +346,13 @@ export function DeviceDetailPage() {
                       {item.knownDeviceId ? (
                         <Link to={`/devices/${item.knownDeviceId}`}>{item.remoteName || item.remoteIp}</Link>
                       ) : (
-                        item.remoteName || item.remoteChassisId || "—"
+                        item.remoteName || item.accessPoint?.name || item.remoteChassisId || "—"
                       )}
+                      {item.accessPoint ? (
+                        <div className="muted small">
+                          Access point of <Link to={`/devices/${item.accessPoint.controllerId}`}>{item.accessPoint.controllerName}</Link>
+                        </div>
+                      ) : null}
                       {item.identified ? <IdentifiedAs identified={item.identified} address={item.remoteIp} /> : null}
                     </td>
                     <td>{item.remoteInterface || <Dash />}</td>
@@ -348,7 +360,10 @@ export function DeviceDetailPage() {
                       {item.remoteIp || <Dash />}
                       {item.remoteIpSource ? <div className="muted small">found by {item.remoteIpSource === "arp" ? "ARP" : "DNS"}</div> : null}
                     </td>
-                    <td className="small">{item.remotePlatform || <Dash />}</td>
+                    <td className="small">
+                      {item.accessPoint?.model || item.remotePlatform || <Dash />}
+                      {item.accessPoint?.serial ? <div className="muted">serial {item.accessPoint.serial}</div> : null}
+                    </td>
                     <td>
                       <span className="pill">
                         {item.protocol.toUpperCase()} · {item.source.toUpperCase()}
@@ -369,7 +384,7 @@ export function DeviceDetailPage() {
           <ExportLink href={`/api/devices/${device.id}/export.csv?table=routingPeers`} name="Export the routing peers as CSV" small />
         </div>
         {routingPeers.length === 0 ? (
-          <Empty>No OSPF or BGP neighbors were reported.</Empty>
+          <Empty>No OSPF, BGP, EIGRP, or IS-IS neighbors were reported.</Empty>
         ) : (
           <div className="table-wrap">
             <table>
@@ -420,7 +435,7 @@ export function DeviceDetailPage() {
           <ExportLink href={`/api/devices/${device.id}/export.csv?table=links`} name="Export the links as CSV" small />
         </div>
         <p className="muted small">
-          The links NerdGram draws for this device. Cloud, CDP, and LLDP links are solid. OSPF, BGP, and shared-subnet links are inferred and drawn dashed: a
+          The links NerdGram draws for this device. Cloud, CDP, and LLDP links are solid. Routing and shared-subnet links are inferred and drawn dashed: a
           device NerdPoll does not see may sit between the two ends. A port-channel is one link, with its member ports listed under each end.
         </p>
         {links.length === 0 ? (

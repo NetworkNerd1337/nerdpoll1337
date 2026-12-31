@@ -56,6 +56,16 @@ describe("identification by the system group", () => {
     [`${E}.41112.1.5`, "EdgeOS v1.8.0.4853089.160219.1607", "Ubiquiti", "EdgeOS", "router", "1.8.0"],
     [`${E}.41112.1.5`, "EdgeRouter Lite", "Ubiquiti", "EdgeOS", "router", "", "EdgeRouter Lite"],
     [`${E}.41112.1.4`, "Linux 2.6.32.71 #1 Mon Dec 19 17:17:06 EET 2016 mips", "Ubiquiti", "airOS", "wireless"],
+    // Cisco products beside the switches and routers (#294, #295).
+    [`${E}.9.1.2530`, "Cisco IOS Software [Cupertino], C9800 Software (C9800_IOSXE-K9), Version 17.9.4a, RELEASE SOFTWARE (fc3)", "Cisco", "Cisco IOS-XE", "wireless", "17.9.4a"],
+    [`${E}.9.1.2406`, "Cisco Firepower Threat Defense, Version 7.4.1.1 (Build 12), ASA Version 9.20(2)201", "Cisco", "Cisco FTD", "firewall", "7.4.1.1"],
+    [`${E}.9.1.2406`, "Cisco Secure Firewall Threat Defense, Version 7.6.0 (Build 113), ASA Version 9.22(1)1", "Cisco", "Cisco FTD", "firewall", "7.6.0"],
+    [`${E}.9.1.2114`, "Cisco Adaptive Security Appliance Version 9.16(4)", "Cisco", "Cisco ASA", "firewall", "9.16(4)"],
+    [`${E}.9.12.3.1.3.375`, "Cisco SAN-OS(tm) m9100, Software (m9100-s2ek9-mz), Version 3.3(2), RELEASE SOFTWARE", "Cisco", "Cisco SAN-OS", "switch", "3.3(2)"],
+    [`${E}.9.12.3.1.3.375`, "Cisco NX-OS(tm) m9100, Software (m9100-s2ek9-mz), Version 5.2(8h), RELEASE SOFTWARE", "Cisco", "Cisco NX-OS", "switch", "5.2(8h)"],
+    [`${E}.9.1.2139`, "", "Cisco", "Cisco ISE", "server"],
+    [`${E}.9.1.1423`, "Linux ise1 4.18.0-372.9.1.el8.x86_64", "Cisco", "Cisco ISE", "server"],
+    [`${E}.9.1.1`, "Cisco Identity Services Engine, Version 3.2.0.542", "Cisco", "Cisco ISE", "server", "3.2.0.542"],
     // Aruba and HPE.
     [`${E}.11.2.3.7.11.181.21`, "Aruba JL256A 2930F-48G-PoE+-4SFP+ Switch, revision WC.16.11.0014, ROM WC.16.01.0010", "HPE", "HPE ProCurve", "switch", "WC.16.11.0014", "JL256A 2930F-48G-PoE+-4SFP+"],
     [`${E}.11.2.3.7.11.139`, "HP J9775A 2530-48G Switch, revision YA.16.11.0014, ROM YA.15.20 (/ws/build) (Formerly ProCurve)", "HPE", "HPE ProCurve", "switch", "YA.16.11.0014", "J9775A 2530-48G"],
@@ -252,6 +262,8 @@ describe("a role stored by an earlier version", () => {
     expect(roleToStore({ platform: "Linux", role: "server" }, { platform: "", role: "router" })).toBe("server");
     // Neither Cisco platform gives a role: a switch that also routes stays the switch someone made it (#291).
     expect(roleToStore({ platform: "Cisco IOS", role: "switch" }, { platform: "Cisco IOS-XE", role: "router" })).toBe("switch");
+    // IOS-XE gives one on a Catalyst 9800 alone, which is a wireless controller (#295).
+    expect(roleToStore({ platform: "Cisco IOS", role: "router" }, { platform: "Cisco IOS-XE", role: "wireless" })).toBe("wireless");
     expect(roleToStore({ platform: "Cisco IOS", role: "" }, { platform: "Cisco IOS-XE", role: "router" })).toBe("router");
   });
 
