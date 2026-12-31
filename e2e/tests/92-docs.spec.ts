@@ -1,5 +1,5 @@
 // The guides behind the Docs button (#243): NerdPoll's own Markdown files and screenshots, built into the interface.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { api, ensureHqDevices, ensureUser, expect, signedIn, test, watch } from "./lab.js";
 
@@ -56,8 +56,9 @@ test("E21 Docs on every page opens the guide to that page in a new tab, at its s
   for (const [path, heading] of guides) {
     await page.goto(path);
     await expect(docs(page), path).toHaveCount(1);
-    // First of the page's buttons, at the right of its title.
-    await expect(page.locator(".page-head .toolbar > *").first(), path).toHaveText("Docs");
+    // After About, before the page's own buttons, at the right of its title.
+    await expect(page.locator(".page-head .toolbar > *").first(), path).toHaveText("About");
+    await expect(page.locator(".page-head .toolbar > *").nth(1), path).toHaveText("Docs");
     expect((await docs(page).boundingBox())!.x, path).toBeGreaterThan((await page.locator("main h1").boundingBox())!.x + 100);
     const tab = await open(page);
     const watched = watch(tab);
@@ -197,4 +198,64 @@ test("E25 a viewer can read the guides, and nobody who has not signed in", async
   await page.waitForURL(`${baseURL}/`);
   await expect(page.locator(".docs-guide")).toHaveCount(0);
   await anonymous.close();
+});
+
+test("E26 About on every page says what is running and links to the project, asking no other host", async ({ page, browser, baseURL }) => {
+  const about = (on: Page) => on.getByRole("button", { name: "About NerdPoll1337" });
+  const dialog = (on: Page) => on.getByRole("dialog", { name: "About NerdPoll1337" });
+  const fact = (on: Page, name: string) => dialog(on).locator("dt", { hasText: name }).locator("+ dd");
+  const elsewhere: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).origin !== baseURL) elsewhere.push(request.url());
+  });
+  const running = (await api(page.request).get("/about")).body as { version: string; codename: string };
+  for (const path of ["/dashboard", `/devices/${deviceId}`, "/map", "/settings", "/profile", "/docs/docs/README.md"]) {
+    await page.goto(path);
+    await about(page).click();
+    await expect(fact(page, "Version"), path).toHaveText(`v${running.version}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(about(page), path).toBeFocused();
+  }
+
+  // By keyboard, with everything it says.
+  await page.keyboard.press("Enter");
+  if (running.codename) await expect(fact(page, "Code name")).toHaveText(running.codename);
+  await expect(fact(page, "Install")).toHaveText("Node.js");
+  // three.js is listed by the version that is installed, once NerdPoll uses it.
+  const { dependencies } = JSON.parse(readFileSync(new URL("client/package.json", REPOSITORY), "utf8")) as { dependencies: Record<string, string> };
+  if (dependencies.three) {
+    const { version } = JSON.parse(readFileSync(new URL("client/node_modules/three/package.json", REPOSITORY), "utf8")) as { version: string };
+    await expect(fact(page, "Three.js")).toHaveText(`Three.js ${version}`);
+    await expect(fact(page, "Three.js").getByRole("link")).toHaveAttribute("href", `https://github.com/mrdoob/three.js/releases/tag/r${version.split(".")[1]}`);
+  } else await expect(fact(page, "Three.js")).toHaveCount(0);
+  for (const [name, href] of [
+    ["NerdPoll1337 on GitHub", "https://github.com/NetworkNerd1337/nerdpoll1337"],
+    ["Releases", "https://github.com/NetworkNerd1337/nerdpoll1337/releases"],
+    ["Report a bug or request a feature", "https://github.com/NetworkNerd1337/nerdpoll1337/issues"],
+    ["Documentation", "/docs/docs/README.md"],
+    ["MIT + No Capture License (MITNC-1.1)", "https://github.com/NetworkNerd1337/nerdpoll1337/blob/main/LICENSE"],
+  ] as const) {
+    await expect(dialog(page).getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+    await expect(dialog(page).getByRole("link", { name, exact: true })).toHaveAttribute("target", "_blank");
+  }
+  await dialog(page).getByText("Close", { exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // On a phone the button is its icon, and the pop-up fits.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/devices");
+  expect((await about(page).boundingBox())!.width).toBeLessThan(40);
+  await about(page).click();
+  await expect(fact(page, "Version")).toBeVisible();
+  expect(await dialog(page).evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(elsewhere).toEqual([]);
+
+  const viewer = await signedIn(browser, "vera");
+  await viewer.page.goto("/devices");
+  await about(viewer.page).click();
+  await expect(fact(viewer.page, "Version")).toHaveText(`v${running.version}`);
+  expect(viewer.watched.problems).toEqual([]);
+  await viewer.context.close();
 });

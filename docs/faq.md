@@ -86,7 +86,7 @@ Only where an administrator sets it up:
 - the provider of [AI identification](ai.md), if you turn it on. With a model on your own computer, nothing leaves your network;
 - the other nodes of your own [cluster](distributed.md), if you make one.
 
-There is no telemetry and no update check. See [Security](security.md#discovery).
+There is no telemetry and no update check. **About**, at the top of every page, has the version you run and a link to the releases. See [Security](security.md#discovery).
 
 ### Does it use AI?
 

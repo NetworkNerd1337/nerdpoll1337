@@ -5,6 +5,7 @@ import type { DocsPage } from "../lib/docsLinks";
 import { dateTime, relativeTime } from "../lib/format";
 import { PAGE_SIZES, pageCount, pageNumbers, type PageState } from "../lib/paging";
 import type { ScanStatus } from "../lib/types";
+import { AboutButton } from "./About";
 import { DocsButton } from "./DocsButton";
 
 export function Banner({ kind = "error", children }: { kind?: "error" | "ok" | "warn" | "info"; children: ReactNode }) {
@@ -464,6 +465,7 @@ export function PageHead({ title, docs, lead, children }: { title: string; docs:
         {lead ? <p>{lead}</p> : null}
       </div>
       <div className="toolbar">
+        <AboutButton />
         <DocsButton page={docs} />
         {children}
       </div>
