@@ -106,8 +106,8 @@ test("K64 Settings & outputs turns the MCP server on and off, and gives its addr
   // No token is on the page: only the variable's name.
   expect(await mcp.textContent()).not.toContain("np_");
 
-  await expect(mcp.getByRole("heading", { name: "The 100 tools" })).toBeVisible();
-  await expect(mcp.locator(".mcp-tools li")).toHaveCount(100);
+  await expect(mcp.getByRole("heading", { name: "The 101 tools" })).toBeVisible();
+  await expect(mcp.locator(".mcp-tools li")).toHaveCount(101);
   await mcp.locator(".mcp-tools summary", { hasText: "Inventory" }).click();
   await expect(mcp.locator(".mcp-tools li:visible").first()).toContainText("list_networks");
   await expect(mcp.locator(".mcp-tools li:visible").first()).toContainText("viewer token");
