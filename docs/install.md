@@ -164,13 +164,13 @@ Every variable is listed in [Configuration](configuration.md#environment-variabl
 
 ### The published image
 
-Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The newest release is `1.8.0`. See [Releases](releases.md).
+Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/amd64 and linux/arm64. The newest release is `1.9.0`. See [Releases](releases.md).
 
 | Tag | What it names |
 | --- | --- |
 | `latest` | The newest release. It never names a build of `main` between releases. |
-| `1.8` | The newest patch release of 1.8. |
-| `1.8.0` | That release. It never moves. |
+| `1.9` | The newest patch release of 1.9. |
+| `1.9.0` | That release. It never moves. |
 
 `compose.yaml` runs `latest`. Docker keeps the `latest` it has until you run `docker compose pull`, so a restart, a reboot, or `docker compose up -d` does not change the version.
 
@@ -178,12 +178,12 @@ Each release is published as `ghcr.io/networknerd1337/nerdpoll1337`, for linux/a
 
 ### Pin a version
 
-To choose when you move to a new release, name a tag that moves less, `1.8` or `1.8.0`, in `compose.override.yaml`:
+To choose when you move to a new release, name a tag that moves less, `1.9` or `1.9.0`, in `compose.override.yaml`:
 
 ```yaml
 services:
   nerdpoll:
-    image: ghcr.io/networknerd1337/nerdpoll1337:1.8.0
+    image: ghcr.io/networknerd1337/nerdpoll1337:1.9.0
 ```
 
 Then run `docker compose pull` and `docker compose up -d`.
@@ -201,21 +201,21 @@ The release notes give its digest.
 With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 2 or later:
 
 ```bash
-cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.8.0 \
-  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.8.0" \
+cosign verify ghcr.io/networknerd1337/nerdpoll1337:1.9.0 \
+  --certificate-identity "https://github.com/NetworkNerd1337/nerdpoll1337/.github/workflows/release.yml@refs/tags/v1.9.0" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 With the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.8.0 --repo NetworkNerd1337/nerdpoll1337
+gh attestation verify oci://ghcr.io/networknerd1337/nerdpoll1337:1.9.0 --repo NetworkNerd1337/nerdpoll1337
 ```
 
 Both print what they checked and exit with an error if the image does not match. To list the packages in the image from its SBOM:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.8.0 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/networknerd1337/nerdpoll1337:1.9.0 --format '{{ json .SBOM }}'
 ```
 
 ### Build the image from a checkout
@@ -609,7 +609,7 @@ Another administrator can do the same for any other account from **Users**: **Re
 `GET /api/health` answers without signing in:
 
 ```json
-{ "ok": true, "name": "NerdPoll1337", "version": "1.8.0", "install": "docker", "active": true }
+{ "ok": true, "name": "NerdPoll1337", "version": "1.9.0", "install": "docker", "active": true }
 ```
 
 The image's Docker health check calls it every 15 seconds. Use it for a load balancer or a monitoring probe too. With [HTTPS](https.md) on, the address starts with `https://`. The image's own check finds that out by itself.

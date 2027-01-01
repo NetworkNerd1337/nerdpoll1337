@@ -1,10 +1,11 @@
 {
   "name": "nerdpoll1337",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "codenames": {
     "1.6": "Lookout",
     "1.7": "Sounding",
-    "1.8": "Spyglass"
+    "1.8": "Spyglass",
+    "1.9": "Crow's Nest"
   },
   "private": true,
   "description": "Network discovery and polling engine by NetworkNerd1337",

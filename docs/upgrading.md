@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose replaces the container with the newest release and keeps the `nerdpoll-data` volume. Without the pull, `docker compose up -d` keeps the version you have. The exception is a `compose.override.yaml` with `pull_policy: always`: then every `docker compose up -d` can upgrade.
 
-On a pinned tag such as `1.8.0`, change the tag in `compose.override.yaml` to the new version first.
+On a pinned tag such as `1.9.0`, change the tag in `compose.override.yaml` to the new version first.
 
 ### Upgrade a build from the checkout
 
@@ -370,6 +370,27 @@ What you may notice:
 
 If the SNMP view on your devices is limited, allow the objects in [Facts from the vendor's MIB](discovery.md#facts-from-the-vendors-mib) to get more models, versions, and serial numbers.
 
+
+### 1.9.0
+
+Moving from `1.8.0` needs no action beyond a backup.
+
+What you may notice:
+
+| What changes | What you can do |
+| --- | --- |
+| A crypto scan of a network with **Also probe UDP** also reads [QUIC](crypto.md#quic-on-udp-443-and-853), and sends more to each address | See how much in the plan before you start it. To leave UDP out, turn off **Also probe UDP** |
+| A tunnel between your own devices that runs with IKEv1 or a weak algorithm is a new finding, `ipsec-weak` | See [Tunnels between devices](crypto.md#tunnels-between-devices) |
+| After the next scan, Cisco Firepower Threat Defense, SAN-OS on older MDS switches, and ISE have another platform and role | If a [configuration rule](configurations.md) or a filter of your own is for the old platform, change it |
+| The [API](api.md#routes), the [topology](api.md#topology-links), and HTTP feeds have new kinds of links, routing peers, and changes | Check a script that expects only the kinds it knows |
+| Two CSV files have one more column at the end: a device's links (`blocked`) and **Networks** (`rescanOnMessages`) | Check a script that counts columns |
+
+To get all that NerdPoll can read now:
+
+- **A limited SNMP view:** allow the new objects in [MIBs to allow in the read view](discovery.md#mibs-to-allow-in-the-read-view).
+- **An SSH account limited to certain commands:** allow the new ones in [Command sets](discovery.md#command-sets).
+
+Device messages are off until you turn them on. The new [webhook event](webhooks.md#events) `redundancy.changed` is off for the webhooks you have, until you tick it.
 
 ### Later releases
 

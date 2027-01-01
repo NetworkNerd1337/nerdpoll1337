@@ -6,6 +6,10 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 
 ## Unreleased
 
+_No unreleased items._
+
+## 1.9.0 "Crow's Nest" - 2027-01-01
+
 - **Added:** the access points behind Cisco (AireOS and Catalyst 9800) and Aruba wireless controllers. A controller's page lists each one with its status, model, serial number, address, and version. The search finds an access point by any of its names and addresses. A switch port that leads to one says which it is, also in diagrams. See [Access points](docs/discovery.md#access-points).
 - **Added:** which gateway of an HSRP or VRRP group, and which firewall of a high-availability pair, is active. See [Redundancy](docs/discovery.md#redundancy).
   - The firewalls are those of Fortinet, Palo Alto Networks, Check Point, and Sophos, and Cisco ASA and Firepower Threat Defense.
@@ -59,6 +63,7 @@ Release notes for GitHub Releases. The heading for a release is `## X.Y.Z "Code 
 - **Fixed:** the page of a device or scan that no longer exists was empty. It says so now, with a link to the list.
 - **Fixed:** fields that cannot be changed look that way, every link at the top of **Settings & outputs** is in view, and a one-time password has a **Copy** button.
 - **Docs:** the guides are shorter and easier to scan. Long passages are lists and tables, and what several pages repeated is in one place. The notes for [upgrading](docs/upgrading.md#every-version) say once what holds for every version.
+- **Upgrade:** make a [backup](docs/data-and-backups.md) first. The database upgrades itself at the first start, and `1.8.0` does not start on it afterwards. In a cluster, upgrade every node, polling agents too. See [Upgrading](docs/upgrading.md#190).
 
 ## 1.8.0 "Spyglass" - 2026-12-30
 

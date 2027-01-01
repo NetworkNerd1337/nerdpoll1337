@@ -126,7 +126,7 @@ docker run -d --name nerdpoll-slave --restart unless-stopped \
   -p 127.0.0.1:8790:8790 \
   -e NERDPOLL_NODE_NAME="$(hostname)" \
   -e NERDPOLL_JOIN=npj_... \
-  ghcr.io/networknerd1337/nerdpoll1337:1.8.0
+  ghcr.io/networknerd1337/nerdpoll1337:1.9.0
 ```
 
 With Compose, put `NERDPOLL_JOIN` and `NERDPOLL_NODE_NAME` in the `.env` next to `compose.yaml` and run `docker compose up -d`.
@@ -204,7 +204,7 @@ docker run -d --name nerdpoll-ha --restart unless-stopped \
   -e NERDPOLL_NODE_NAME="$(hostname)" \
   -e NERDPOLL_CLUSTER_ADDRESS=poller2.example.com:8791 \
   -e NERDPOLL_JOIN=npj_... \
-  ghcr.io/networknerd1337/nerdpoll1337:1.8.0
+  ghcr.io/networknerd1337/nerdpoll1337:1.9.0
 ```
 
 ### The key and the copy
