@@ -29,7 +29,7 @@ What is built, what comes next, and what NerdPoll will not do. This is a plan, n
 
 ## Where we are
 
-NerdPoll's newest release is `1.8.0` Spyglass. See [Releases](releases.md). Every plan on this page is built. Each step was its own issue and pull request, with its own acceptance rows and tests. The plans keep the issue numbers, so you can read why each step was made.
+NerdPoll's newest release is `1.9.0` Crow's Nest. See [Releases](releases.md). Every plan on this page is built. Each step was its own issue and pull request, with its own acceptance rows and tests. The plans keep the issue numbers, so you can read why each step was made.
 
 What is built and documented:
 
@@ -114,7 +114,8 @@ Each minor version is a milestone with a [code name](releases.md#code-names) fro
 | `1.6.0` | Lookout | Released. See what needs attention, and find anything on the network: the [Needs attention](features.md#needs-attention) card, the [Checks page](nerdgram.md#the-checks-page), [interfaces and endpoints](features.md#interfaces-and-endpoints) across the inventory, the same [filters](features.md#filters-pages-share) on every page, and [names for unknown hosts](features.md#unknown-hosts). |
 | `1.7.0` | Sounding | Released. Know what is in use, and hear only of what is new: [subnets and VLANs](features.md#subnets-and-vlans), [configuration search and rules](configurations.md), [accepted findings](crypto.md#accept-a-finding), and [webhooks for some networks and sites](webhooks.md#limit-a-webhook-to-networks-and-sites). |
 | `1.8.0` | Spyglass | Released. Know what each device is: more [vendors and platforms](discovery.md#vendor-and-platform), [model names](discovery.md#models) with no MIB to import, and [MIB import](discovery.md#import-mibs) in one step, with an [Operator role](users.md#roles) for whoever looks after the MIBs. Also [a signing request](https.md#get-a-certificate-from-a-ca) for a certificate from a CA. |
-| Next | Not chosen | More of what a network is made of: [new ways to discover](#new-ways-to-discover). More may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
+| `1.9.0` | Crow's Nest | Released. See more of what a network is made of: [network controllers](controllers.md), [virtualization hosts](virtualization.md), [access points](discovery.md#access-points), [redundancy](discovery.md#redundancy), [spanning tree](discovery.md#spanning-tree), and [IPsec tunnels](discovery.md#ipsec-tunnels). [Device messages](discovery.md#device-messages) start a scan when something changes, crypto scans read [QUIC](crypto.md#quic-on-udp-443-and-853), and the **Cluster** page has a [picture of the cluster](distributed.md#the-picture-of-the-cluster). |
+| Next | Not chosen | Nothing is planned yet. It may come from the [ideas](#future-ideas-not-committed) below, or from what people [ask for](#suggest-something). |
 
 ## The plans after the cloud collectors
 
