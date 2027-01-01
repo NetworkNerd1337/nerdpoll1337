@@ -246,7 +246,7 @@ The answer has `items`, `total`, `page`, `pageSize`, `pages`, and `vendors` (eve
 | `vendor`, `platform`, `osVersion`, `model`, `serial`, `role`, `site` | What NerdPoll identified, and the role and site. |
 | `status` | `up`, `unreachable`, or `reachable`: it answers TCP but neither SNMP nor SSH, shown as **no management access**. |
 | `tcpAnswer` | With `reachable`, the ports that answered, such as `22 open, 443 refused`. Empty otherwise. |
-| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, `gnmi` for one read over gNMI, `unifi`, `meraki`, `mist`, `aruba_central`, or `catalyst_center` for one read through its [controller](controllers.md), `vcenter` or `proxmox` for a [virtualization host](virtualization.md), or `aws`, `azure`, or `gcp`. |
+| `polledVia` | `snmp`, `ssh` for a device that answers only SSH, or `gnmi`.<br>Through a [controller](controllers.md): `unifi`, `meraki`, `mist`, `aruba_central`, or `catalyst_center`.<br>A [virtualization host](virtualization.md): `vcenter` or `proxmox`.<br>A cloud resource: `aws`, `azure`, or `gcp`. |
 | `controllerSite`, `baseMac` | For a device read through a controller: its site there, its Meraki network, its vCenter datacenter, or its Proxmox VE cluster, and the MAC address the controller knows it by. Empty otherwise. |
 | `snmpVersion`, `snmpCredentialName` | The SNMP version and credential that answered. |
 | `gnmiCredentialName` | The gNMI credential that answered, for a device read over gNMI. Empty otherwise. |
@@ -1131,7 +1131,13 @@ An administrator's `GET /api/credentials` also has, for each set:
 
 #### Credential export
 
-The file has each set's name, kind, an SNMPv3 or SSH user name and SNMPv3 protocols, whether a secret is set (`secretSet`), the networks that use it, how many devices last answered to it (`deviceCount`), and its rating (`protection`). It never has a secret, or a cloud key, account, or tenant.
+For each set, the file has:
+
+- its name and kind, an SNMPv3 or SSH user name, and the SNMPv3 protocols;
+- whether a secret is set (`secretSet`);
+- the networks that use it, how many devices last answered to it (`deviceCount`), and its rating (`protection`).
+
+It never has a secret, or a cloud key, account, or tenant.
 
 ### MIBs
 
@@ -2024,7 +2030,7 @@ The filters are `networkId`, `foundBy`, `status`, and `q`. Besides the page, the
 
 - `counts`: how many hosts there are of each status.
 - `toAsk`: how many a run would ask about, `first` without `again` and `again` with it.
-- `plannedNames`: how many hosts have a name from an IP plan to take (`offered`), how many of those can be taken as they are (`ready`), and how many a run leaves out for it (`spared`).
+- `plannedNames`: how many hosts have a name to take from an IP plan (`offered`). `ready` is how many of those can be taken as they are, and `spared` how many a run leaves out because of it.
 
 `status` is one of the statuses below, `unnamed` for every status but `accepted`, or `planned` for hosts with an `offer`.
 

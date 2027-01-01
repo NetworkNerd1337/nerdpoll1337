@@ -95,7 +95,7 @@ Administrators change these on **Settings & outputs**. They are stored in the da
 
 | Setting | Default | Range | What it does |
 | --- | --- | --- | --- |
-| **HTTPS** | Off | | Whether NerdPoll takes HTTPS only, with a certificate you upload. The card also holds the CA certificates NerdPoll trusts. See [HTTPS](https.md). |
+| **HTTPS** | Off | | Whether NerdPoll takes HTTPS only, with a certificate you generate or upload. The card also holds the CA certificates NerdPoll trusts. See [HTTPS](https.md). |
 | **Scans at the same time** | 2 | 1 to 8 | More scans wait in a queue. |
 | **Scan history kept per network** | 50 | 5 to 1000 | Older runs and their logs are deleted. |
 | **Let viewers (non-admin users) start and cancel scans** | Off | | It counts for operators too. They still cannot change networks or credentials. |

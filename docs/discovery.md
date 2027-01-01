@@ -395,7 +395,7 @@ Every command is read-only: `show`, `display`, `get`, or a RouterOS `print`. Ner
 
 | Platform | Identity | Interfaces | Port-channels | VRFs | VLANs | Neighbors | ARP | OSPF | BGP |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary`, `show bgp ipv6 unicast summary`; `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`, cut to four lines a session with `\| include` |
+| Cisco IOS and IOS-XE | `show version` | `show interfaces` | `show etherchannel summary` | `show ip vrf interfaces` | `show vlan brief`, `show interfaces trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary`, `show bgp ipv6 unicast summary`, `show ip bgp vpnv4 all neighbors`, `show bgp vpnv6 unicast all neighbors` |
 | Cisco NX-OS | `show version` | `show interface` | `show port-channel summary` | `show vrf interface` | `show vlan brief`, `show interface trunk` | `show cdp neighbors detail`, `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbors`, `show ospfv3 neighbors vrf all` | `show ip bgp summary vrf all`, `show bgp ipv6 unicast summary vrf all` |
 | Arista EOS | `show version`, `show hostname` | `show interfaces` | `show port-channel` | `show vrf` | `show vlan brief`, `show interfaces trunk` | `show lldp neighbors detail` | `show ip arp` | `show ip ospf neighbor`, `show ipv6 ospf neighbor` | `show ip bgp summary vrf all`, `show ipv6 bgp summary vrf all` |
 | Juniper Junos | `show version`, `show chassis hardware` | `show interfaces terse` | `show lacp interfaces` (and `aenet` units in `show interfaces terse`) | `show route instance detail` | `show vlans extensive` | `show lldp neighbors` | `show arp no-resolve` | `show ospf neighbor`, `show ospf3 neighbor` | `show bgp summary` (IPv4 and IPv6) |
@@ -425,6 +425,7 @@ These commands read the rest:
 - **The other commands** run only on devices polled over SSH alone.
 - **A shared command**, such as PAN-OS `show interface all`, runs once for all the readings that need it.
 - **Cisco IOS-XR** uses the IOS and IOS-XE set.
+- **The two `vpnv4` and `vpnv6` commands** of IOS end in `| include`, which cuts their output to four lines a session.
 
 [Configuration backups](#configuration-backups) run one more command, listed there.
 
@@ -715,7 +716,11 @@ When a device refuses the command, or does not answer for the table, the endpoin
 - Ports that see every MAC behind them: a port with a CDP or LLDP neighbor, a trunk, a port-channel, and a member of a port-channel.
 - The switch's own interface MACs.
 
-**IP addresses.** The scan reads the ARP table and the IPv6 neighbor table of every device it polls. Each endpoint gets the addresses those tables have for its MAC: at most 4, IPv4 first, each in numeric order. Link-local IPv6 addresses are left out. A MAC with many addresses is usually a router or a proxy. An endpoint with no ARP entry in this scan keeps the addresses it had.
+**IP addresses.** The scan reads the ARP table and the IPv6 neighbor table of every device it polls. Each endpoint gets the addresses those tables have for its MAC.
+
+- At most 4 are kept, IPv4 first, each in numeric order. A MAC with more is usually a router or a proxy.
+- Link-local IPv6 addresses are left out.
+- An endpoint with no ARP entry in this scan keeps the addresses it had.
 
 ### Where to see endpoints
 
@@ -789,7 +794,10 @@ These are masked, on IOS-style platforms and on Junos, VRP and Comware, FortiOS,
 ### Where to see configuration changes
 
 - **The device page's Configuration card** lists the backups, newest first, with how many lines each changed. It shows the selected one with numbered lines. **Compare** puts two backups side by side, each removed line beside the one added in its place. The address keeps the two, so a link opens the same comparison.
-- **History.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`. Select it to compare the two backups. It is under **Configuration** on [Changes](features.md#changes), and is the [webhook event](webhooks.md#events) `config.changed`. The first backup is the baseline and records nothing. A change never holds a line of the configuration.
+- **History.** A new backup after the first is a change in the device's [history](#change-history): `configuration changed: backup 12 → backup 15 (+3 −1 lines)`. Select it to compare the two backups.
+  - It is also under **Configuration** on [Changes](features.md#changes), and is the [webhook event](webhooks.md#events) `config.changed`.
+  - The first backup is the baseline and records nothing.
+  - A change never holds a line of the configuration.
 - **[Configurations](configurations.md)** searches every device's newest backup, and checks them against your rules.
 - **The scan log** says what happened for each device: `configuration backed up as backup 15 (53 lines, 10 secrets masked, +3 −1 lines since the last)`, `configuration unchanged since backup 12.`, or why it was not backed up.
 - **The [API](api.md#routes)** has the list, a backup, the diff, and the download.
@@ -970,13 +978,18 @@ An access point behind a wireless controller usually answers no SNMP itself. The
 | Aruba Instant | AI-AP-MIB `aiAccessPointTable` (`1.3.6.1.4.1.14823.2.3.3.1.2.1`) |
 | Catalyst 9800 polled over SSH alone | `show ap summary` |
 
-**What is kept for each:** its name, model, serial number, MAC addresses, IP address, OS version, location, and whether it is up. Aruba Instant gives no OS version and no location, and only Cisco gives the Ethernet port's MAC address. `show ap summary` gives no serial number and no OS version, so poll a Catalyst 9800 over SNMP to have them. AireOS is read over SNMP only. At most 10,000 for each controller.
+**What is kept for each:** its name, model, serial number, MAC addresses, IP address, OS version, location, and whether it is up. NerdPoll keeps at most 10,000 for each controller. Some controllers give less:
+
+- **Aruba Instant** gives no OS version and no location.
+- **Only Cisco** gives the Ethernet port's MAC address.
+- **`show ap summary`** gives no serial number and no OS version. To have them, poll a Catalyst 9800 over SNMP.
+- **AireOS** is read over SNMP only.
 
 **An access point is part of its controller**, not a device of its own. It is not counted as a device, and its status is what the controller says.
 
 - The controller's page has an **Access points** card.
 - The Devices search finds the controller by an access point's name, serial number, MAC address, or IP address.
-- A switch that sees an access point over CDP or LLDP names it as its controller does, with its model and serial number, even when the switch saw only a MAC address. So do the Map and NerdGram diagrams.
+- A switch that sees an access point over CDP or LLDP names it as its controller does, with its model and serial number. This works even when the switch saw only a MAC address. The Map and NerdGram diagrams use the same name.
 - An access point is not listed under [Unknown hosts](features.md#unknown-hosts).
 - The [topology document](api.md#topology)'s `accessPoints` lists them.
 
@@ -1015,9 +1028,15 @@ NerdPoll reads which device of a group carries the traffic: the active one, or t
 
 Arista has no MIB for MLAG. A switch polled over SNMP is asked over SSH when its network signs in for neighbors: set **SSH neighbors for SNMP devices** to **Always** to have it at every scan.
 
-Both switches of such a pair forward, so neither is active or standby. NerdPoll keeps which is the *primary* now: the one that keeps its ports up when the two lose each other. The peer is the switch CDP or LLDP sees on the peer link, or the device that has the address the pair keeps alive to. The same domain number alone makes no pair.
+Both switches of such a pair forward, so neither is active or standby. NerdPoll keeps which is the *primary* now: the one that keeps its ports up when the two lose each other.
 
-**Who is in a group.** Gateways are in one group when they have the same protocol, group number, and shared address. Firewalls are a pair when one names the other by serial number, or when the shared addresses or the units and host name say so. When none of that tells NerdPoll which device the peer is, the page says so instead of guessing.
+**Who is in a group:**
+
+- **Gateways** have the same protocol, group number, and shared address.
+- **Firewalls** are a pair when one names the other by serial number, or when the shared addresses or the units and host name match.
+- **MLAG switches** see each other over CDP or LLDP on the peer link, or one has the address the other sends its keepalives to. The same domain number alone makes no pair.
+
+When none of that tells NerdPoll which device the peer is, the page says so instead of guessing.
 
 **Active and standby.** HSRP's *Active*, VRRP's *Master*, and a FortiGate's *Primary* are all `active`. The page also has the vendor's own word where it differs. In an active-active cluster, every member is active.
 
@@ -1040,7 +1059,7 @@ Spanning tree blocks links between switches so that no loop forms. NerdPoll read
 - the port toward the root, and the cost of the way there;
 - the ports that are up and do not forward.
 
-**One tree.** BRIDGE-MIB has a single tree. On a Cisco switch that runs a tree for each VLAN, it is the tree of VLAN 1, and a port that does not carry VLAN 1 is not in it. With MST it is the common tree.
+**One tree.** BRIDGE-MIB has a single tree. On a Cisco switch that runs a tree for each VLAN, it is the tree of VLAN 1. A port that does not carry VLAN 1 is not in it. With MST it is the common tree.
 
 **Where it goes:**
 
@@ -1149,7 +1168,10 @@ A VRF (a routing instance, VPN instance, or virtual router) keeps its own routin
 - **A device without the MIB or the command** shows no VRFs, and its links are drawn as if it had none.
 - **OSPF and IS-IS neighbors** are in the VRF of the interface the device names for them. Over SNMP, Cisco's OSPF neighbors in a VRF need [SNMPv3](#ospf-inside-a-vrf). PAN-OS names each OSPF neighbor's virtual router.
 - **EIGRP neighbors** are in the VRF CISCO-EIGRP-MIB names.
-- **BGP peers** are in the VRF their output names. Over SNMP, Cisco's `cbgpPeer3Table` names it, on releases that have that table. NX-OS and EOS read `show ip bgp summary vrf all`. IOS names it in `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`. Junos lists each peer's routing instance under it in `show bgp summary`.
+- **BGP peers** are in the VRF their output names. Over SNMP, that is Cisco's `cbgpPeer3Table`, on releases that have it. Over SSH, it depends on the platform:
+  - IOS: `show ip bgp vpnv4 all neighbors` and `show bgp vpnv6 unicast all neighbors`.
+  - NX-OS and EOS: `show ip bgp summary vrf all`.
+  - Junos: `show bgp summary`, which lists each peer's routing instance under it.
 - **The default table only:** BGP4-MIB reads no other, and neither does OSPF-MIB outside an SNMPv3 context, so their peers are in no VRF.
 
 On the device page, **Interfaces** gets a **VRF** column when any interface is in one, and so does **Routing peers**. In NerdGram, each interface carries its VRF, and a subnet link within one VRF names it in its label.
@@ -1216,7 +1238,10 @@ These are read on devices polled over SSH alone:
 - **A port in more than one VLAN** of `show vlan brief`, which the trunk command does not list, is a trunk carrying those VLANs.
 - **Junos:** `show vlans extensive`, whose member lines say tagged or untagged and access or trunk.
 - **VRP:** `display vlan`. A port tagged (TG) in any VLAN is a trunk whose untagged (UT) VLAN is native. A port untagged in one VLAN only is an access port.
-- **Comware:** names from `display vlan brief`, access ports and native VLANs (PVIDs) from `display interface brief`, and the VLANs of trunk and hybrid ports from `display port trunk` and `display port hybrid`. A hybrid port that sends any VLAN tagged counts as a trunk.
+- **Comware:** a hybrid port that sends any VLAN tagged counts as a trunk. The commands are:
+  - `display vlan brief`: names.
+  - `display interface brief`: access ports and native VLANs (PVIDs).
+  - `display port trunk` and `display port hybrid`: the VLANs of trunk and hybrid ports.
 - **FortiOS:** each VLAN interface in `show system interface`, by its VLAN ID and name. A FortiGate's ports are routed, so none is an access port or a trunk.
 - **RouterOS:** bridges with `vlan-filtering=yes`. Access ports and trunks come from the bridge's VLAN table and each port's PVID, and a VLAN's name from the VLAN interface on the bridge. A bridge that does not filter has no VLANs of its own.
 
@@ -1227,7 +1252,7 @@ These are read on devices polled over SSH alone:
 - **On the device page:** a **VLANs** card lists each VLAN with its name, its access ports, and the trunks that carry it (a port-channel, not its members). **Interfaces** gets a **VLANs** column: `Access 10 (USERS)`, `Trunk 10,20,30-32 · native 1 (default)`, or `Trunk all VLANs`.
 - **Port-channels:** a port-channel's VLANs are its own. On a switch that reports them only on the members, each member has them.
 
-NerdPoll does not group devices by VLAN: that is a later step.
+[Subnets & VLANs](features.md#vlans) lists every VLAN with the switches, ports, and hosts in it.
 
 #### VLANs in NerdGram
 
@@ -1281,7 +1306,7 @@ An IPv6 BGP session at a global address ends on the device that holds it, as an 
 
 - **The far router** is the one device whose own sessions report that router ID, or that holds it as an address, such as a loopback.
 - **The far interface** is that of the far router's one session of the same kind, also with no address, back to one of this device's router IDs.
-- **No link is drawn** when two devices claim one router ID, when the same two routers have two parallel adjacencies, or when the far router's side was not read.
+- **No link is drawn** in three cases: two devices claim one router ID, the same two routers have two parallel adjacencies, or the far router's side was not read.
 - **A router NerdPoll did not poll** is added as a device named by its router ID. Its platform is `OSPFv3 neighbor, router ID <id>` or `BGP peer, AS <n>`.
 
 The link is labeled `OSPFv3` for OSPF over IPv6 and `BGP AS <number>` for BGP.
@@ -1362,11 +1387,15 @@ Platforms recognized include:
 - **Firewalls:** FortiOS, PAN-OS, Check Point Gaia, Sophos Firewall, Zyxel, SonicOS, pfSense, and OPNsense.
 - **Servers and load balancers:** VMware ESXi, Windows, FreeBSD, Linux, Supermicro BMC, F5 BIG-IP, and F5OS.
 
-The role is router, switch, firewall, wireless, server, load balancer, phone, or power. It comes from the platform when the platform implies one. Cisco IOS and Junos run on routers, switches, and firewalls alike, so for a Catalyst, EX, QFX, or SRX that NerdPoll knows, it comes from the model. Otherwise it comes from the SNMP sysServices value. An administrator can change it on the device's page.
+The role is router, switch, firewall, wireless, server, load balancer, phone, or power. NerdPoll takes the first of these that gives one:
 
-A UPS or PDU management card from one of the power vendors above is `power`: its sysServices would otherwise call it a router.
+1. **The platform**, when it implies a role. A UPS or PDU management card from one of the power vendors above is `power`.
+2. **The model.** Cisco IOS and Junos run on routers, switches, and firewalls alike, so the model decides for a Catalyst, EX, QFX, or SRX that NerdPoll knows.
+3. **The SNMP sysServices value.**
 
-When a later version of NerdPoll identifies a device better, the next scan corrects the vendor and platform. It corrects the role too, if the role is still the one the former identification gave. A role you set to that same value by hand is corrected once with it: set it again, and it stays.
+An administrator can change the role on the device's page.
+
+When a later version of NerdPoll identifies a device better, the next scan corrects the vendor and platform. It also corrects a role that is still the one the former identification gave. If you had set that same role by hand, set it again after the correction, and it stays.
 
 ### Models
 
@@ -1463,16 +1492,9 @@ Untick what you do not want, and choose **Import**. When two of the files hold t
 
 ## The inventory
 
-The dashboard shows the first page of discovered devices. **Devices** is the full inventory, where you can:
+**Devices** is the full inventory, with its search, filters, sorting, and exports. See [Devices](features.md#devices). Select a device for its page: see [Device details](features.md#device-details).
 
-- Search by name, address, vendor, platform, model, or serial.
-- Filter by status (or stale), vendor, and network.
-- Sort any column, and choose the page size.
-- **Export** the current filter: the devices as CSV or JSON, their interfaces, or their endpoints.
-
-See [Devices](features.md#devices).
-
-A device's page shows its identity, how it was polled (SNMP, gNMI, or SSH alone), its neighbors, routing peers, links, and its interfaces. Administrators can:
+On a device's page, administrators can:
 
 - Set its **Role** (up to 40 characters) and **Site** (up to 80). A later scan keeps a value that is set. One cleared to empty is filled again from what the scan finds.
 - Forget its SSH host key.

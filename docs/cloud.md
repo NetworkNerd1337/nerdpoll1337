@@ -213,7 +213,7 @@ NerdPoll matches resources by their ID, so a renamed VPC stays the same device. 
 
 - **A subnet's interface** holds the subnet's router address: the network address + 1, which AWS reserves for the VPC router. For IPv6 it holds the subnet's prefix.
 - **A VPN tunnel's interface** holds the tunnel's AWS outside address and, from its inside /30, AWS's inside address.
-- **BGP in a VPN tunnel.** On a VPN with dynamic routing, the BGP session inside each tunnel is a **Routing peer** of the gateway, learned by **AWS**.
+- **BGP in a VPN tunnel.** With dynamic routing, the BGP session in each tunnel is a **Routing peer** of the gateway, learned by **AWS**.
   - It runs from AWS's inside address (the first of the /30) to the customer gateway's (the second), in the customer gateway's AS.
   - AWS reports the tunnel's state, not the session's, so the peer shows `tunnel up` or `tunnel down`.
 - **BGP on Direct Connect.** Each BGP peer of a virtual interface is a **Routing peer** of its gateway, with the BGP status AWS reports.
@@ -562,7 +562,7 @@ NerdPoll logs the error, skips the project, and keeps the devices it found there
 
 A cloud network meets your own network at a VPN tunnel or a private circuit. NerdPoll draws that join when it holds both ends: the cloud gateway from a cloud scan, and the router at your end from a device scan.
 
-Nothing new is read for it, from a device or a cloud. The joins are worked out from what the scans stored, each time a page or a diagram asks for them, so a scan of either side updates them.
+NerdPoll reads nothing new for it. It works the joins out from stored data each time a page or a diagram needs them, so a scan of either side updates them.
 
 ### How the joins work
 
@@ -578,7 +578,9 @@ There are two kinds of join.
 - **VPN tunnels:** a customer gateway (AWS), local network gateway (Azure), or external VPN gateway or peer (GCP).
 - **Circuits:** a Direct Connect, ExpressRoute, or Interconnect customer router.
 
-**A join by BGP session** draws a link from the cloud gateway to the router's interface that holds the far address. For a VPN, that is a tunnel interface. The link is labeled `BGP AS n` and drawn dashed like every BGP link. The router's routing peer links to the cloud gateway's page. These sessions can be joined:
+**A join by BGP session** draws a link from the cloud gateway to the router's interface that holds the far address. For a VPN, that is a tunnel interface. The link is labeled `BGP AS n` and drawn dashed like every BGP link, and the router's routing peer opens the cloud gateway's page.
+
+These sessions can be joined:
 
 - **AWS:** a VPN tunnel with dynamic routing, or a Direct Connect virtual interface.
 - **Azure:** an IPsec connection with BGP, or an ExpressRoute peering.
@@ -678,7 +680,7 @@ NerdPoll never stores, returns, or logs a VPN pre-shared key, or any other key a
 
 ### Tests and the lab
 
-Tests and the acceptance lab never call AWS, Azure, or GCP. They use a fake AWS account, a fake Azure tenant, and a fake GCP service account, or canned responses through each SDK's request handler, HTTP client, or fetch. Their keys are made at run time; none is committed.
+Tests and the acceptance lab never call AWS, Azure, or GCP. They use a fake account for each, or canned responses through the provider's SDK. Their keys are made at run time, and none is committed.
 
 ## See also
 

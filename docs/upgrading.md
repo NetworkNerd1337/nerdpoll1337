@@ -218,13 +218,22 @@ On Ubuntu and Debian with NodeSource, download and run `https://deb.nodesource.c
 
 ## Notes for each version
 
+### Every version
+
+These hold for each version below, unless its notes say otherwise:
+
+- **Back up first.** The database upgrades itself at the first start. Settings, connections, scripts, and MCP clients keep working as they are.
+- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). A node on the older version gets no work from a master on the newer one.
+- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
+- **Going back** needs the backup you made before the upgrade. See [Roll back](#roll-back).
+
 ### 1.0.5
 
 The first release. If you ran a checkout of `main` from before it, read the **Upgrade:** bullets in its [changelog](../CHANGELOG.md) section. The database migrations run by themselves at the first start. The built-in admin is asked to set up two-factor sign-in if it has not.
 
 ### 1.1.0
 
-Moving from `1.0.5`, the database upgrades itself at the first start, and connections, credentials, and networks keep working. These are off until you turn them on: crypto scans, gNMI, configuration backups, clusters, single sign-on, and the MCP server.
+Moving from `1.0.5`, these are off until you turn them on: crypto scans, gNMI, configuration backups, clusters, single sign-on, and the MCP server.
 
 Check these before you upgrade:
 
@@ -235,25 +244,18 @@ Check these before you upgrade:
 | Send diagrams to NerdGram | After the next sync, NerdPoll also tags the diagram, names a baseline version, and checks it against NerdGram's cable, IP, and VLAN plans. Each is a choice under **Edit** on the connection. |
 | Gave out an API token with the admin role | It can now read users (names, emails, and phone numbers) and list API tokens, never a token itself. Delete one that should not. |
 
-Going back to `1.0.5` needs the backup you made before the upgrade. See [Roll back](#roll-back).
-
 ### 1.2.0
 
-Moving from `1.1.0` needs no action beyond a backup. The database upgrades itself at the first start, and everything keeps working. The two new features do nothing until you use them:
+Moving from `1.1.0` needs no action beyond a backup. The two new features do nothing until you use them:
 
 - **[AI identification](ai.md)** is off, and sends nothing, until an administrator turns it on.
 - **[Polling agents](agent.md):** NerdPoll changes no switch until an administrator installs an agent on one.
 
-Two notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.1.0` get no work from a master on `1.2.0`.
-- **Ollama on the Docker host, on Linux:** take the new `compose.yaml` too. It lets the container reach the host as `host.docker.internal`.
-
-Going back to `1.1.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+**Ollama on the Docker host, on Linux:** take the new `compose.yaml` too. It lets the container reach the host as `host.docker.internal`.
 
 ### 1.2.1
 
-Moving from `1.2.0` needs a backup, and one change if you build the Docker image yourself. The database upgrades itself at the first start, and your NerdGram connections keep working as they are.
+Moving from `1.2.0` needs one change if you build the Docker image yourself.
 
 **If you build the image from a checkout:** `compose.yaml` now runs the published image, and `docker compose up -d --build` no longer builds. Use both files instead, or name them once in `.env`. See [Build the image from a checkout](install.md#build-the-image-from-a-checkout).
 
@@ -265,14 +267,10 @@ Other notes:
 
 - **The published image:** a `compose.override.yaml` that names it is no longer needed, and still works. Without `pull_policy: always`, only `docker compose pull` moves you to a new release.
 - **Both apps in Docker:** if you joined them with `docker network connect`, move that into `compose.override.yaml`, and fill in **Address for links**. See [Both in Docker on one host](nerdgram.md#both-in-docker-on-one-host).
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.2.0` get no work from a master on `1.2.1`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.2.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### 1.3.0
 
-Moving from `1.2.1` needs a backup, and a new `compose.yaml` if you use Docker Compose. The database upgrades itself at the first start. NerdPoll stays on plain HTTP, and nothing changes for browsers, scripts, or MCP clients, until an administrator turns [HTTPS](https.md) on.
+Moving from `1.2.1` needs a new `compose.yaml` if you use Docker Compose. NerdPoll stays on plain HTTP, and nothing changes for browsers, scripts, or MCP clients, until an administrator turns [HTTPS](https.md) on.
 
 **With Docker Compose:** take the new `compose.yaml` before you turn HTTPS on, or add this line under `environment:` in yours. It lets `NERDPOLL_HTTPS=off` reach the container, which is the way back in if a certificate locks you out. See [If you cannot get in over HTTPS](https.md#if-you-cannot-get-in-over-https).
 
@@ -284,14 +282,11 @@ Other notes:
 
 - **HTTPS through a reverse proxy** keeps working. NerdPoll needs no certificate of its own there.
 - **When you turn HTTPS on,** plain HTTP stops. Change the address in scripts, monitoring, and MCP clients to `https://`. See [Change what connects to NerdPoll](https.md#change-what-connects-to-nerdpoll).
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.2.1` get no work from a master on `1.3.0`. Each node has its own certificate for its web interface.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.2.1` needs the backup you made before the upgrade. See [Roll back](#roll-back).
+- **A cluster:** each node has its own certificate for its web interface.
 
 ### 1.3.1
 
-Moving from `1.3.0` needs no action beyond a backup. The database does not change, and HTTPS, scripts, and MCP clients keep working as they are.
+Moving from `1.3.0` needs no action beyond a backup.
 
 What moved in the web interface:
 
@@ -301,16 +296,12 @@ What moved in the web interface:
 | A button for each kind on **Credentials** | One menu, **Add credential** |
 | **Download CSV** on **Crypto inventory** | **Export CSV** |
 
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.3.0` get no work from a master on `1.3.1`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.3.0` does not need the backup, because both versions use the same database. Skip step 4 of [Roll back](#roll-back).
 
 ### 1.4.0
 
-Moving from `1.3.1` needs no action beyond a backup. The database upgrades itself at the first start, and HTTPS, scripts, and MCP clients keep working as they are.
+Moving from `1.3.1` needs no action beyond a backup.
 
 If [AI identification](ai.md) is off, it stays off, and what NerdPoll draws and sends does not change. If you use it, check these:
 
@@ -325,25 +316,17 @@ If [AI identification](ai.md) is off, it stays off, and what NerdPoll draws and 
 Other notes:
 
 - **From a checkout, with Node.js:** stop `1.3.1` with Ctrl+C before you pull. `npm stop` came with `1.4.0`.
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.3.1` get no work from a master on `1.4.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.3.1` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### 1.5.0
 
-Moving from `1.4.0` needs no action. The database does not change, and settings, scripts, and MCP clients keep working as they are.
+Moving from `1.4.0` needs no action.
 
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.4.0` get no work from a master on `1.5.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
 
 Going back to `1.4.0` does not need the backup, because both versions use the same database. Skip step 4 of [Roll back](#roll-back).
 
 ### 1.6.0
 
-Moving from `1.5.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, and MCP clients keep working as they are.
+Moving from `1.5.0` needs no action beyond a backup.
 
 What you may notice:
 
@@ -356,16 +339,10 @@ What you may notice:
 
 The new [webhook events](webhooks.md#events) are off for the webhooks you have, until you tick them.
 
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.5.0` get no work from a master on `1.6.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.5.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### 1.7.0
 
-Moving from `1.6.0` needs no action beyond a backup. The database upgrades itself at the first start, and settings, scripts, webhooks, and MCP clients keep working as they are.
+Moving from `1.6.0` needs no action beyond a backup.
 
 What you may notice:
 
@@ -376,16 +353,10 @@ What you may notice:
 
 The new [webhook event](webhooks.md#events) `config.rule_broken` is off for the webhooks you have, until you tick it.
 
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.6.0` get no work from a master on `1.7.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.6.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### 1.8.0
 
-Moving from `1.7.0` needs no action beyond a backup. The database upgrades itself at the first start, and everyone keeps the role they have.
+Moving from `1.7.0` needs no action beyond a backup. Everyone keeps the role they have.
 
 What you may notice:
 
@@ -399,12 +370,6 @@ What you may notice:
 
 If the SNMP view on your devices is limited, allow the objects in [Facts from the vendor's MIB](discovery.md#facts-from-the-vendors-mib) to get more models, versions, and serial numbers.
 
-Other notes:
-
-- **A cluster:** upgrade every node, in the [usual order](#upgrade-a-cluster). Nodes on `1.7.0` get no work from a master on `1.8.0`.
-- **Polling agents** are nodes too. [Update each one](agent.md#update-it) once the master is upgraded.
-
-Going back to `1.7.0` needs the backup you made before the upgrade. See [Roll back](#roll-back).
 
 ### Later releases
 

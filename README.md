@@ -46,13 +46,13 @@ NerdPoll1337 is part of [Nerd Fabric](https://getnerdfabric.com). You can find m
 
 - **Crypto inventory:** finds the TLS, SSH, IKE, DTLS, and QUIC versions, algorithms, and certificates your network offers, and grades them. An administrator must allow it for each network. See [Crypto inventory](docs/crypto.md).
 - **CBOM:** a cryptography bill of materials in CycloneDX. It shows what stops if you turn an algorithm off, checks NIST's transition and CNSA 2.0, and plans the move to post-quantum cryptography. See [CBOM](docs/cbom.md).
-- **AI identification:** off by default. A model on your own computer (Ollama), or at Anthropic, OpenAI, or xAI, suggests what the hosts are that NerdPoll does not poll. You accept or reject each suggestion, and accepted names show on the Map and in NerdGram. Without it, you name the hosts yourself, or take their names from NerdGram's IP plans. See [AI identification](docs/ai.md).
+- **Unknown hosts and AI identification:** name the hosts NerdPoll finds and does not poll, by hand or from NerdGram's IP plans. The names show on the Map and in NerdGram. Off by default, a model on your own computer (Ollama), or at Anthropic, OpenAI, or xAI, can suggest names that you accept or reject. See [AI identification](docs/ai.md).
 
 ### Run it safely
 
 - **Credentials:** every stored secret is encrypted and never shown again. API tokens are kept only as a hash. You can [rotate the encryption key](docs/data-and-backups.md#rotate-the-key) without entering secrets again. See [Security](docs/security.md).
 - **HTTPS:** optional. Generate a certificate with one button or upload your own, and the web interface, the API, and MCP take HTTPS only. A guide shows how to make one on macOS, Windows, and Linux. See [HTTPS](docs/https.md).
-- **Access:** administrators, operators who manage MIB files, and read-only viewers, two-factor sign-in, and an audit log. See [Users, roles, and sign-in](docs/users.md).
+- **Access:** roles for administrators, operators who manage MIB files, and read-only viewers. Two-factor sign-in, single sign-on, and an audit log. See [Users, roles, and sign-in](docs/users.md).
 - **Operations:** [Prometheus metrics](docs/monitoring.md), and backups you can [check before you need them](docs/data-and-backups.md#verify-a-backup).
 
 ## Support the project

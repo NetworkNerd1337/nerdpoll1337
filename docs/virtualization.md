@@ -186,7 +186,10 @@ NerdPoll sends the token with each call, and signs in nowhere. Every call is a `
 
 ## What a scan stores
 
-Each host becomes a device with the role **server**, its interfaces, and its links. **Read by** on its page says `vCenter` or `Proxmox VE`. It takes part in the [map](features.md#map), the [change history](discovery.md#change-history), [NerdGram diagrams](nerdgram.md), the [exports](features.md#exports), and the [NetBox sync](integrations.md#netbox) as a polled device does. It is left out of the Ansible inventory and the Prometheus target list, as a [controller's devices](controllers.md#what-a-scan-stores) are.
+Each host becomes a device with the role **server**, its interfaces, and its links. **Read by** on its page says `vCenter` or `Proxmox VE`.
+
+- **It takes part as a polled device does** in the [map](features.md#map), the [change history](discovery.md#change-history), [NerdGram diagrams](nerdgram.md), the [exports](features.md#exports), and the [NetBox sync](integrations.md#netbox).
+- **It is left out** of the Ansible inventory and the Prometheus target list, as a [controller's devices](controllers.md#what-a-scan-stores) are.
 
 ### Virtual machines
 
@@ -211,7 +214,9 @@ The IP addresses come from inside the virtual machine:
 
 Without them, the virtual machine is listed with its MAC addresses only.
 
-In Proxmox VE 8, the role PVEAuditor may not ask the guest agent, and the scan's log says so. To allow it, make a role with the privilege `VM.Monitor` and give it to the user and the token on `/vms`, beside PVEAuditor. That privilege also lets the token use a virtual machine's monitor, so decide whether the addresses are worth it. In Proxmox VE 9, PVEAuditor is enough.
+In Proxmox VE 9, the role PVEAuditor may ask the guest agent. In Proxmox VE 8 it may not, and the scan's log says so. To allow it there, make a role with the privilege `VM.Monitor`, and give it to the user and the token on `/vms`, beside PVEAuditor.
+
+That privilege also lets the token use a virtual machine's monitor, so decide whether the addresses are worth it.
 
 ### Links to switch ports
 

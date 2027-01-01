@@ -219,7 +219,9 @@ The [MCP server](mcp.md) is off until an administrator turns it on.
 Discovery only reads. The one thing NerdPoll ever changes on a device is a [polling agent](#polling-agents) that an administrator installs, updates, or removes.
 
 - **SNMP** is GET and walk; it never sets a value.
-- **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. The exceptions are the two FortiOS commands that list LLDP neighbors, `diagnose lldprx neighbor details` and `diagnose lldp rx neighbor details`, which only print. A RouterOS [configuration backup](#configuration-backups) uses `/export terse`. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets).
+- **SSH** runs only read-only `show`, `display`, and `get` commands, and RouterOS `print` commands, chosen for the device's platform. A test checks every command NerdPoll can send against that rule. See [Command sets](discovery.md#command-sets). The exceptions only print too:
+  - On FortiOS, `diagnose lldprx neighbor details` and `diagnose lldp rx neighbor details` list LLDP neighbors.
+  - On RouterOS, a [configuration backup](#configuration-backups) uses `/export terse`.
 - **gNMI** uses only the `Capabilities` and `Get` calls. See [gNMI](#gnmi).
 - **Scan logs** name the credential that was tried, never its secret.
 
@@ -316,7 +318,14 @@ Tell your security team first. Have them allowlist the NerdPoll address rather t
 
 ### Where discovered data goes
 
-Discovered data goes only to the outputs an administrator configured: NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md). [AI identification](#ai-identification), when on, sends clues about unknown hosts to the provider you set up. An assistant you connect to the [MCP server](#mcp-server), or a tool with an API token, reads what you let it. In a [cluster](#distributed-nodes), the HA master holds a copy. NerdPoll sends no telemetry.
+Discovered data goes only where an administrator set it up:
+
+- **Outputs:** NerdGram connections, [HTTP feeds](integrations.md#push-the-topology-after-each-scan), [NetBox connections](integrations.md#netbox), and [webhook endpoints](webhooks.md).
+- **[AI identification](#ai-identification)**, when on, sends clues about unknown hosts to the provider you chose.
+- **Readers:** an assistant on the [MCP server](#mcp-server), or a tool with an API token, reads what you let it.
+- **A [cluster](#distributed-nodes):** the HA master holds a copy.
+
+NerdPoll sends no telemetry.
 
 #### HTTP feeds
 
@@ -360,8 +369,12 @@ A device's configuration holds its secrets: passwords and their hashes, SNMP com
 NerdPoll reads [UniFi, Meraki, Juniper Mist, Aruba Central, and Catalyst Center](controllers.md) with an API key, a token, an API client, or a user.
 
 - **Access:** only `GET` calls, from the fixed lists for [UniFi](controllers.md#the-calls-nerdpoll-makes-to-unifi), [Meraki](controllers.md#the-calls-nerdpoll-makes-to-meraki), [Juniper Mist](controllers.md#the-calls-nerdpoll-makes-to-mist), [Aruba Central](controllers.md#the-calls-nerdpoll-makes-to-aruba-central), and [Catalyst Center](controllers.md#the-calls-nerdpoll-makes-to-catalyst-center). Aruba Central and Catalyst Center give a token for one `POST` that signs in, and that is the only `POST`.
-- **Rights:** give Meraki the key of a read-only administrator, Mist a token with the access level Observer, Aruba Central a client of a user who can only view, and Catalyst Center a user with OBSERVER-ROLE.
-- **Where the secret goes:** only to the address in the credential, over HTTPS, and for Aruba Central to HPE's sign-in at `sso.common.cloud.hpe.com`, after its certificate is checked. NerdPoll follows no redirect and no link to another host. A changed address needs the secret again.
+- **Rights:** give NerdPoll read-only access:
+  - Meraki: the key of a read-only administrator.
+  - Mist: a token with the access level Observer.
+  - Aruba Central: a client of a user who can only view.
+  - Catalyst Center: a user with OBSERVER-ROLE.
+- **Where the secret goes:** only to the address in the credential, over HTTPS, after its certificate is checked. For Aruba Central, it goes to HPE's sign-in at `sso.common.cloud.hpe.com` instead. NerdPoll follows no redirect and no link to another host. A changed address needs the secret again.
 - **What is dropped:** a UniFi console's answers hold the keys its devices use with it. NerdPoll takes only the fields it stores. None of those keys is stored, logged, or returned.
 - **Offline machines:** Meraki, Juniper Mist, and Aruba Central networks need the internet. UniFi and Catalyst Center networks need only the console or the server.
 
@@ -387,7 +400,11 @@ NerdPoll reads [VMware vCenter and Proxmox VE](virtualization.md) with a user or
 ### Azure
 
 - **Access:** NerdPoll reads Azure with Azure Resource Graph queries it builds from a fixed list of resource types (see [What NerdPoll reads in Azure](cloud.md#what-nerdpoll-reads-in-azure)). Give its service principal the built-in **Reader** role and nothing more.
-- **The client secret** is sent only to Microsoft Entra ID (`login.microsoftonline.com`), over HTTPS, to get a token for Azure Resource Manager (`management.azure.com`). For Azure Government these are `login.microsoftonline.us` and `management.usgovcloudapi.net`, and for Azure China `login.partner.microsoftonline.cn` and `management.chinacloudapi.cn`. A credential cannot name another host, and its cloud changes only with the secret entered again. NerdPoll turns off Entra ID's instance discovery, so it contacts no other host.
+- **The client secret** is sent only to Microsoft Entra ID, over HTTPS, to get a token for Azure Resource Manager. The hosts depend on the credential's cloud:
+  - Azure: `login.microsoftonline.com` and `management.azure.com`.
+  - Azure Government: `login.microsoftonline.us` and `management.usgovcloudapi.net`.
+  - Azure China: `login.partner.microsoftonline.cn` and `management.chinacloudapi.cn`.
+- **No other host:** a credential cannot name one, and its cloud changes only with the secret entered again. NerdPoll also turns off Entra ID's instance discovery.
 - **The token** is kept in memory for the scan and never stored.
 - **Key material:** Resource Graph returns whole resources. Some hold a VPN connection's shared key, an ExpressRoute authorization or service key, or a VM's admin password.
 - **What is removed:** the Azure adapter removes every property whose name is a key, secret, or password as each row arrives. None is stored, returned, or logged; a test checks this.
@@ -458,7 +475,7 @@ An [HA master](distributed.md#add-an-ha-master) is the one node that is given ev
 
 - Only a node that joined with a token made for an HA master gets them. There is one at most, and a slave that asks is refused.
 - It writes the database and the key to its data folder with mode 0600, as the master does. Its stored secrets stay encrypted. Protect it like the master.
-- What an HA master or a returning master held before it took a copy is kept in its data folder, as `before-joining.db` or `before-stepping-down.db`, also mode 0600. Delete the file when you no longer need it.
+- What either master held before it took a copy stays in its data folder, as `before-joining.db` or `before-stepping-down.db`, also mode 0600. Delete the file when you no longer need it.
 
 ## Running it safely
 

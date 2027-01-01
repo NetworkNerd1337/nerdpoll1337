@@ -192,7 +192,10 @@ The scan log names each neighbor it skipped and why:
 - **Excluded:** `not following 1 excluded neighbor: ...`. Exclusions always win.
 - **No address:** `reports no management address, is not in the ARP table, and does not resolve.`
 
-NerdPoll looks up a neighbor that reports no management address in the polling device's ARP table by its MAC, then in DNS by its name. The last message means both failed. Add a DNS record for it, or make sure the polling device has it in its ARP table. For the ARP table, LLDP must advertise the chassis MAC.
+When a neighbor reports no management address, NerdPoll looks for it in the polling device's ARP table by its MAC, then in DNS by its name. The last message means that both failed. Do one of these:
+
+- Add a DNS record for the neighbor.
+- Make sure the polling device has it in its ARP table, and that LLDP advertises the chassis MAC.
 
 #### No management access
 

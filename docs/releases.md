@@ -64,7 +64,11 @@ The newest release is `1.8.0`, Spyglass. There are two images (see [Install](ins
 
 From here on the numbers follow [Version numbers](#version-numbers). A change that needs action from you, such as a change to the HTTP API, raises the major version.
 
-`1.1.0` is an exception. It has two small changes to the HTTP API that can stop a script, and the maintainer chose a minor version. [Upgrading](upgrading.md#110) lists them. `1.2.1` is another: it changes the command that builds the Docker image from a checkout. See [Upgrading](upgrading.md#121). `1.3.1` is a third: it adds features to the web interface and a filter to the API, and the maintainer chose a patch version.
+Three releases are exceptions, by the maintainer's choice:
+
+- **`1.1.0`**, a minor version, has two small changes to the HTTP API that can stop a script. [Upgrading](upgrading.md#110) lists them.
+- **`1.2.1`**, a patch, changes the command that builds the Docker image from a checkout. See [Upgrading](upgrading.md#121).
+- **`1.3.1`**, a patch, adds features to the web interface and a filter to the API.
 
 ## The changelog
 
@@ -116,7 +120,7 @@ If the workflow fails:
 
 `.github/workflows/release.yml` runs on a `vX.Y.Z` tag:
 
-1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`, and that `CHANGELOG.md` has its section, with the code name of `package.json` and at least one bullet.
+1. **Release checks**: the tag is on a commit of `main`. `scripts/release-notes.mjs` then checks that every `package.json` and lockfile is at `X.Y.Z`. `CHANGELOG.md` must have that version's section, with the code name of `package.json` and at least one bullet.
 2. **Every check**: it runs `ci.yml`, as a pull request does, with [the full set of browser tests](developing.md#which-browser-tests-run).
 3. **Images**: it builds the linux/amd64 image and the linux/arm64 one (under emulation). It runs `scripts/docker-smoke.sh` on each, before anything is pushed.
 4. **Publish**: it pushes, attests, and signs the image. See below.

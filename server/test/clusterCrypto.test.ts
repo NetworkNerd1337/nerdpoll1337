@@ -211,9 +211,11 @@ describe("a node's crypto reader", () => {
     expect(found).toMatchObject({ kind: "tcp", tls: { tls: true } });
     expect(found?.kind === "tcp" && found.tls!.chain.every((der) => Buffer.isBuffer(der) && der.length > 100)).toBe(true);
     seen.length = 0;
-    // Three closed ports at once, 20 a second: 50 ms apart.
+    // Three closed ports at once, 20 a second: 50 ms apart, so the third opens 100 ms after the start or later.
+    // Measured from before the start: a busy machine can record the first connection late.
+    const started = Date.now();
     await Promise.all([9, 10, 11].map((port) => reader.run(job(port, 20), stop)));
-    expect(seen[2]!.at - seen[0]!.at).toBeGreaterThanOrEqual(90);
+    expect(seen[2]!.at - started).toBeGreaterThanOrEqual(100);
     // A scan that stopped opens nothing.
     seen.length = 0;
     expect(await reader.run(job(443, 500), { stopped: true })).toEqual({ connections: 0, datagrams: 0, found: null });

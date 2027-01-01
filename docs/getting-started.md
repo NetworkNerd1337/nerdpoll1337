@@ -121,7 +121,7 @@ When the first scan looks right, edit the network and turn on **Scan on a schedu
 
 Each network becomes a diagram in NerdGram under the folder you chose (`NerdPoll/HQ campus.mmd` by default). See [Sending diagrams to NerdGram](nerdgram.md).
 
-**Not using NerdGram?** Add an **HTTP feed** on the same page to send each network's topology to another app after every scan, or read it with an API token. See [Using NerdPoll with other tools](integrations.md).
+**Not using NerdGram?** On the same page, an **HTTP feed** sends each network's topology to another app after every scan. An app can also read it with an API token. See [Using NerdPoll with other tools](integrations.md).
 
 The dashboard's **Outputs** card shows how each output last went.
 

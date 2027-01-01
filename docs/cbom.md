@@ -75,9 +75,14 @@ For each asset, this page shows what depends on it, and whether your policies al
 - **Used by** and **Uses**: walk from an algorithm to the certificate made with it, to the protocol that sends it, and back.
 - **Seen at**: every address and port.
 
-![An algorithm's details in the dark theme: HMAC-SHA-1, with If you turn it off naming the two places that would stop and what each is left without, then what NIST and CNSA 2.0 say of it](images/cbom-asset-dark.png)
+![The details of HMAC-SHA-1 in the dark theme: the two places that would stop without it, then what NIST and CNSA 2.0 say of it](images/cbom-asset-dark.png)
 
-**If you turn it off** counts the places that would keep working with something else they offer. For each that would stop, it says what is missing: key exchange, encryption, integrity, or a certificate. It is worked out from what each endpoint offers. A scan cannot see a client that takes nothing else, so try it on one endpoint first.
+**If you turn it off** is worked out from what each endpoint offers:
+
+- It counts the places that would keep working with something else they offer.
+- For each that would stop, it says what is missing: key exchange, encryption, integrity, or a certificate.
+
+A scan cannot see a client that takes nothing else, so try it on one endpoint first.
 
 The page's address holds the asset and the filters, so a link to it opens the same view.
 
@@ -221,7 +226,7 @@ To name the hosts under **Not a known device**, choose **Find out what they are*
 
 NerdPoll keeps a snapshot of a network's CBOM each time a crypto scan of it completes, so **History** shows where the network is heading. With all networks chosen, it lists each network's latest snapshot. Choose one for its trend.
 
-![The History tab for one network: three charts over eleven snapshots, post-quantum key exchange rising, endpoints that can meet NIST's transition rising, and broken assets level at 19, over the filters of what changed between the last two snapshots](images/cbom-history.png)
+![The History tab for one network: three charts over eleven snapshots, and the filters of what changed between the last two](images/cbom-history.png)
 
 The charts show, at each snapshot:
 
@@ -287,7 +292,7 @@ On **Imported**, an administrator chooses **Import a CBOM**:
 Then:
 
 - **Assets** has its algorithms, keys, certificates, and protocols, with the same quantum status and strength as the network's. **Details** lists where the tool saw each, such as `src/Vault.java:42`.
-- **Policies** holds it to the same rules. It judges only what an application uses, not what it must have. An imported CBOM that uses something the policy does not allow is listed under **Imported CBOMs**. The policy does not pass until you replace that CBOM with one that uses nothing it disallows, or delete it.
+- **Policies** holds it to the same rules, and judges only what an application uses, not what it must have. One that uses something the policy does not allow is listed under **Imported CBOMs**. The policy does not pass until you delete that CBOM, or replace it with one that is allowed.
 - **Download CBOM** › **With imported CBOMs** saves one file of both. The other downloads hold what NerdPoll saw itself.
 
 The migration plan, the history, and the findings are of the network alone. NerdPoll holds up to 200 imported CBOMs.

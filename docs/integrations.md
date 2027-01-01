@@ -73,7 +73,9 @@ Every way on this page reads what NerdPoll has stored. None of them asks a devic
 - the devices, with each one's hardware (`components`);
 - every interface, and the VLANs;
 - the links between devices, and the routing peers;
-- [gateway groups, firewall pairs, and MLAG pairs](discovery.md#redundancy), with who is active, the [spanning tree](discovery.md#spanning-tree) with the links it blocks, the [access points](discovery.md#access-points) of wireless controllers, and the [virtual machines](virtualization.md#virtual-machines) of virtualization hosts.
+- [gateway groups, firewall pairs, and MLAG pairs](discovery.md#redundancy), with who is active;
+- the [spanning tree](discovery.md#spanning-tree), with the links it blocks;
+- the [access points](discovery.md#access-points) of wireless controllers, and the [virtual machines](virtualization.md#virtual-machines) of virtualization hosts.
 
 It is the same data the device pages and NerdGram's diagrams come from, with the same rules for links:
 
@@ -515,7 +517,9 @@ NerdPoll encrypts the token and never shows it again. **Edit** keeps it unless y
 
 ### What NerdPoll writes
 
-Each sync looks at every device NerdPoll read over SNMP, SSH, or gNMI, or through a [controller](controllers.md) or a [virtualization product](virtualization.md), in the connection's networks, as one inventory. A cable between two networks is found too. Cloud resources are not synced.
+Each sync covers every device in the connection's networks that NerdPoll read over SNMP, SSH, or gNMI, or through a [controller](controllers.md) or a [virtualization product](virtualization.md). Cloud resources are not synced.
+
+It looks at the networks as one inventory, so a cable between two of them is found too.
 
 NerdPoll marks what is its own:
 
@@ -565,7 +569,6 @@ NerdPoll marks what is its own:
 
 - Each cable gets the status `connected`.
 - A port-channel gets one cable per member port, never one on the port-channel itself.
-
 - A link that NerdPoll only infers (from subnets, routing peers, or the cloud) never becomes a cable. Neither does a neighbor NerdPoll has not polled.
 
 ### What is never touched

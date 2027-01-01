@@ -8,7 +8,7 @@ A crypto scan reads what each address offers:
 
 - **TLS:** the versions, cipher suites, key exchange groups, and certificates.
 - **SSH:** the algorithms and host keys of each server.
-- **UDP, when you allow it:** what VPN gateways take in IKE, and what DTLS services offer.
+- **UDP, when you allow it:** what VPN gateways take in IKE, and what DTLS and QUIC services offer.
 
 NerdPoll adds what discovery already knows about SNMP and VPN crypto.
 
@@ -148,7 +148,7 @@ The OpenSSL in Node.js leaves out SSL 3.0, and RC4, 3DES, single DES, export, an
 
 A server that takes only these refuses every ordinary handshake. NerdPoll finds it too, and shows it as **Legacy only**, with what it takes and its certificate. The chain is checked as any other.
 
-![A legacy-only endpoint's details in the dark theme: 192.0.2.250:992, Telnet over TLS, trust Legacy only in red; TLS 1.3, 1.2, and 1.1 refused, TLS 1.0 and SSL 3.0 accepted in red; a note that a modern client is refused and NerdPoll found these with ClientHellos it builds itself; and four suites, 3DES and RC4, in TLS 1.0 and SSL 3.0.](images/crypto-legacy-dark.png)
+![A legacy-only endpoint's details in the dark theme: every version from TLS 1.1 up refused, TLS 1.0 and SSL 3.0 accepted in red, and its four suites, 3DES and RC4.](images/crypto-legacy-dark.png)
 
 ### SSH
 
@@ -232,7 +232,8 @@ On their ports, NerdPoll speaks the protocol just far enough to ask, then reads 
 MySQL and MariaDB block an address after 100 connections in a row that end before a login (`max_connect_errors`). A TLS handshake alone is one. So NerdPoll asks a MySQL port only for what a modern client gets and which versions it takes: about 7 connections a scan.
 
 - Its suites and groups are the ones it chose, not all it takes. The endpoint's details say so.
-- A login from the NerdPoll host sets MySQL's count back to zero. NerdPoll never logs in, so many scans of one server can still add up: after about 14, MySQL answers `Host … is blocked`, and NerdPoll shows **STARTTLS refused**. Run `FLUSH HOSTS` (from MySQL 8.4 on, `TRUNCATE TABLE performance_schema.host_cache`) there, or raise `max_connect_errors` on a server that you scan often.
+- Only a login from the NerdPoll host sets MySQL's count back to zero, and NerdPoll never logs in. After about 14 scans of one server, MySQL answers `Host … is blocked`, and NerdPoll shows **STARTTLS refused**.
+- To clear the block, run `FLUSH HOSTS` on the server (from MySQL 8.4 on, `TRUNCATE TABLE performance_schema.host_cache`). On a server that you scan often, raise `max_connect_errors`.
 
 #### What a STARTTLS port shows
 
@@ -244,12 +245,21 @@ MySQL and MariaDB block an address after 100 connections in a row that end befor
 | **TLS · RDP** | Remote Desktop with TLS. |
 | **No TLS · RDP** | Remote Desktop without TLS, in red, with the server's reason (`SSL_NOT_ALLOWED_BY_SERVER`, `SSL_CERT_NOT_ON_SERVER`). |
 
-- NerdPoll records **No STARTTLS** when the capability list does not name it, LDAP answers `protocolError`, PostgreSQL answers `N`, MySQL's greeting does not offer TLS, or SQL Server answers that encryption is not available.
-- A Remote Desktop server without TLS uses Standard RDP Security. That encrypts with RC4 and does not prove the server is who it says.
+A Remote Desktop server without TLS uses Standard RDP Security. That encrypts with RC4 and does not prove the server is who it says.
 
-![The Endpoints tab filtered to Any STARTTLS port: FTP, SMTP, IMAP, and LDAP each marked with a green STARTTLS pill, LDAP's TLS 1.1 and 1.0 in red, and Remote Desktop marked TLS · RDP with a self-signed RSA 2048 certificate; most take TLS 1.3 with the post-quantum group X25519MLKEM768.](images/crypto-starttls.png)
+NerdPoll records **No STARTTLS** on one of these signs:
 
-![A POP3 port's details in the dark theme: Plain text · POP3 in red, and what NerdPoll sent, in order: CAPA, STLS, and QUIT, then, in red, that it offers STARTTLS but refused it, so everything on the port travels in plain text, and that no sender, login, user name, password, or query is ever sent.](images/crypto-starttls-dark.png)
+| Protocol | The sign |
+| --- | --- |
+| SMTP, IMAP, POP3, FTP, XMPP | The server's capability list does not name it. |
+| LDAP | The answer is `protocolError`. |
+| PostgreSQL | The answer is `N`. |
+| MySQL | The greeting does not offer TLS. |
+| SQL Server | The answer says that encryption is not available. |
+
+![The Endpoints tab filtered to Any STARTTLS port: FTP, SMTP, IMAP, and LDAP with a green STARTTLS pill, and Remote Desktop marked TLS · RDP.](images/crypto-starttls.png)
+
+![A POP3 port's details in the dark theme: Plain text · POP3 in red, the messages NerdPoll sent in order, and that the server offers STARTTLS but refused it.](images/crypto-starttls-dark.png)
 
 When what answers is not that protocol (an HTTPS server on 25, say), NerdPoll reads the port as it reads any other: TLS, then SSH.
 
@@ -261,7 +271,7 @@ VPN gateways negotiate IPsec in IKE. Some VPNs, Remote Desktop gateways, and IoT
 
 A crypto scan reads them only when the network asks for it, and that is off by default. Under **Crypto inventory** on the network's form, tick **Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853)**. NerdPoll then tries the [UDP ports](#udp-ports) on each address after its TCP ports.
 
-![The Crypto inventory part of a network's form in the light theme: Ports to scan on Default, then Also probe UDP (IKEv2 on 500 and 4500, DTLS on 4433, 3391, and 5684, QUIC on 443 and 853) ticked in teal, with its warning that gateways log each probe as a failed negotiation; the estimate below counts 4 addresses, 61 TCP ports each, 244 connections at least, 620 UDP datagrams at most, 7 ports each (in teal), and about 2 s at 500 a second.](images/crypto-udp.png)
+![The Crypto inventory part of a network's form: Also probe UDP ticked, with its warning that gateways log each probe, and the estimate with the UDP datagrams counted.](images/crypto-udp.png)
 
 #### IKE on UDP 500
 
@@ -290,11 +300,11 @@ For each IKE endpoint it records:
 | **Post-quantum** | Whether it takes ML-KEM (FIPS 203) as an additional key exchange (RFC 9370) or its main one. |
 | **IKEv1** | The transform it chose in Main Mode (encryption, hash, group, authentication method), and the weakest it still takes. |
 
-![The VPN (IKE) tab in the light theme: four IKE endpoints. 192.0.2.11:500/udp answers IKEv2 and IKEv1 (IKEv1 in red), chose AES-CBC-256, HMAC-SHA2-256, HMAC-SHA2-256-128, and MODP-2048 (14), and in IKEv1 still takes 3DES, SHA1, MODP-1024 (2) in red; 192.0.2.21:500/udp answers IKEv1 only, its weakest DES, MD5, MODP-768 (1), pre-shared key in red; 192.0.2.254 on 500 and 4500 answers IKEv2 alone and chose AES-GCM-16-256, HMAC-SHA2-512, Curve25519 (31), and ML-KEM-768 (36), marked PQ.](images/crypto-ike.png)
+![The VPN (IKE) tab: four IKE endpoints, with what each chose. IKEv1 and weak algorithms are in red, and ML-KEM-768 is marked PQ.](images/crypto-ike.png)
 
 An IKE endpoint's **Details** shows which versions answered, what it chose, and each transform it takes by type, the weak ones in red:
 
-![An IKE endpoint's details in the dark theme: IKEv2 Answered, IKEv1 No answer, a note that NerdPoll never sends IKE_AUTH, what it chose with ML-KEM-768 (36) marked PQ, and each transform it takes: encryption AES-GCM-16-256 and -128, three PRFs, integrity None: AEAD ciphers only, and key exchange groups.](images/crypto-ike-detail-dark.png)
+![An IKE endpoint's details in the dark theme: the versions that answered, what it chose, with ML-KEM-768 marked PQ, and each transform it takes by type.](images/crypto-ike-detail-dark.png)
 
 #### IKE on UDP 4500
 
@@ -399,7 +409,7 @@ With **Also probe UDP** ticked, it adds the UDP ports and their datagrams, count
 
 Scanning the discovered devices only sends less: their count, not the targets', times the ports.
 
-![The Crypto inventory part of a network's form: Ports to scan with Default, Extended, Custom, and All ports, All ports chosen; for targets of 198.51.100.0/24, 254 addresses, 65,535 TCP ports each, 16,645,890 connections at least, about 9.3 h at 500 a second, and a warning to tell the security team first; below, Run crypto scans on a schedule, every day, of every target address.](images/crypto-ports.png)
+![The Crypto inventory part of a network's form with All ports chosen: the estimate for a /24, a warning to tell the security team first, and the crypto scan schedule.](images/crypto-ports.png)
 
 ## Run a crypto scan
 
@@ -414,7 +424,7 @@ The dialog counts the addresses, the ports each, the connections the scan starts
 
 In a [cluster](distributed.md), the nodes that poll the network run the scan. The dialog names them, and the log says which read each port.
 
-![The Crypto scan dialog for HQ devices: Discovered devices chosen, 7 addresses, 61 TCP ports each, 427 connections at least, about 1 s at 500 a second, Ports: Default as the network's settings choose, and a note that only TCP connects, TLS handshakes (after STARTTLS where a service needs it), and SSH openings that name NerdPoll and end before login are sent.](images/crypto-scan.png)
+![The Crypto scan dialog for HQ devices: Discovered devices chosen, the estimate of addresses, ports, connections, and time, and a note of what is sent.](images/crypto-scan.png)
 
 ### The Crypto scans tab
 
@@ -466,7 +476,7 @@ Each crypto scan after a network's first compares what it finds with the invento
 - **Log** lists each change, up to 500 a scan, and the [device that holds the address](#which-device-an-address-belongs-to). Select the device to open its page. A cancelled scan lists what it compared before it stopped.
 - Each change listed is also on [Changes](features.md#changes) and in the device's **History**, after the scan ends.
 
-![A scheduled crypto scan's log in the dark theme: custom ports, 162 each, started on its schedule; What changed since the scan before lists Certificate changed on 198.51.100.40:15671, with the old expiry and the new, and Gone on 198.51.100.40:443, which was TLS; the log ends with the counts.](images/crypto-changes-dark.png)
+![A scheduled crypto scan's log in the dark theme: a certificate changed on one port and another port gone, then the log's last lines with the counts.](images/crypto-changes-dark.png)
 
 ## Scheduled crypto scans
 
@@ -490,7 +500,7 @@ A scheduled crypto scan is as visible as one started by hand. Tell your security
 
 ## Read the inventory
 
-**Crypto inventory** is in the menu under **Cryptography**. Every user can read it. The page has an **Overview**, then these tabs: **Findings**, the first, **Endpoints**, **SSH**, **VPN (IKE)**, **Certificates**, **From discovery**, and **Crypto scans**.
+**Crypto inventory** is in the menu under **Cryptography**. Every user can read it. The page has an **Overview**, then the tabs: **Findings**, **Endpoints**, **SSH**, **VPN (IKE)**, **Certificates**, **From discovery**, and **Crypto scans**.
 
 The page's address keeps its tab and filters, so a filtered view can be bookmarked or shared.
 
@@ -519,7 +529,7 @@ With **All networks**, it counts every network of devices.
 
 A scan of discovered devices sends each device's name as the TLS server name. A scan of bare addresses does not. So the same certificate can verify in one and show `Name differs` in the other.
 
-![Crypto inventory's overview after a completed crypto scan of HQ devices: four findings tiles over a bar split by severity (2 critical, tinted red; 19 high; 7 medium; 2 low), then the TLS cards: 14 TLS endpoints of 20 open ports, 8 with post-quantum key exchange at 57%, 8 taking TLS 1.3, 4 taking SSL 3.0, TLS 1.0, or 1.1 in red, 1 expired certificate of 8, 1 expiring within 30 days, 5 self-signed, and 4 not verifying.](images/crypto.png)
+![Crypto inventory's overview after a crypto scan: the findings by severity, then the TLS cards, with old versions and expired certificates in red.](images/crypto.png)
 
 ### Endpoints
 
@@ -544,6 +554,8 @@ A STARTTLS port has a pill by its address:
 - green `STARTTLS · SMTP` when it switched to TLS
 - red `Plain text · POP3` when it did not, and why (`Its EHLO reply lists no STARTTLS`) where the suite would be
 
+A UDP port has a teal pill, `UDP · IKE`, `UDP · DTLS`, or `UDP · QUIC`, and its address ends in `/udp`.
+
 **Filters:**
 
 - network, key type, expiry, and text
@@ -556,7 +568,7 @@ A STARTTLS port has a pill by its address:
 - every key exchange group: post-quantum ones marked **PQ**, the one a modern client gets outlined
 - ALPN
 - the whole chain, each certificate with **Download PEM**
-- on a STARTTLS port, exactly what NerdPoll sent before TLS, in order, and what came of it (no `QUIT` after an upgrade, no `STARTTLS` where none was offered)
+- on a STARTTLS port, exactly what NerdPoll sent before TLS, in order, and what came of it
 
 ![An endpoint's details in the dark theme: only TLS 1.3 accepted, the groups SecP256r1MLKEM768 and X25519MLKEM768 marked PQ, and its three TLS 1.3 suites.](images/crypto-endpoint-dark.png)
 
@@ -567,7 +579,7 @@ The tab has one row per SSH server:
 - the address, its device, and its software
 - **Post-quantum** or **Classical only** key exchange
 - how many legacy algorithms it offers, with the names on hover
-- each host key with its type and size (DSA and RSA under 2048 bits in red), the start of its fingerprint, and **Pinned** on the key discovery pinned
+- each host key with its type, size, and the start of its fingerprint. DSA, and RSA under 2048 bits, are in red. The key discovery pinned says **Pinned**
 
 Filter by key exchange, legacy algorithms or not, host key type, and text (address, name, or software).
 
@@ -578,7 +590,7 @@ Filter by key exchange, legacy algorithms or not, host key type, and text (addre
 - each host key with its whole fingerprint, and why any key could not be read
 - whether the server still presents the key discovery pinned
 
-![The SSH tab: four servers. OpenSSH_9.6 with ECDSA P-384 and Ed25519 keys; Cisco-1.25 offering seven legacy algorithms and a 1024-bit RSA key in red; dropbear, whose KEXINIT is malformed; and OpenSSH_10.0 with post-quantum key exchange only and an Ed25519 key.](images/crypto-ssh.png)
+![The SSH tab: four servers with their software, key exchange, and host keys. Legacy algorithms and a 1024-bit RSA key are in red.](images/crypto-ssh.png)
 
 ### Certificates
 
@@ -636,7 +648,7 @@ A device's pinned SSH host key is still compared only at its management address,
 A device's page has a **Cryptography** card once a crypto scan has found an open port at one of its addresses, or discovery knows something of its crypto.
 
 - **From discovery** shows the device's SNMP protection, pinned SSH host key, and VPN tunnels, each rated.
-- **From crypto scans** lists each open port with its TLS versions or SSH software, what a modern client gets, and its certificate or host keys, each with **Details**. A port at an address other than the management address shows that address and its interface.
+- **From crypto scans** lists each open port as the [Endpoints](#endpoints) tab does, each with **Details**. A port at an address other than the management address shows that address and its interface.
 - **Open in Crypto inventory** shows the same there.
 
 ## VPNs checked from both ends
@@ -706,7 +718,7 @@ curl -s -H "Authorization: Bearer $NERDPOLL_TOKEN" 'http://127.0.0.1:8790/api/cr
 
 ### Tunnels between devices
 
-**Device tunnels**, the third view on the **VPN (IKE)** tab, lists the IPsec tunnels your own routers and firewalls say they have, each once for both of its ends. It comes from discovery, so it needs no crypto scan and no UDP. [IPsec tunnels](discovery.md#ipsec-tunnels) says which devices tell, and how.
+**Device tunnels**, the third view on the **VPN (IKE)** tab, lists the IPsec tunnels your own routers and firewalls report. Each tunnel is listed once for both of its ends. The list comes from discovery, so it needs no crypto scan and no UDP. [IPsec tunnels](discovery.md#ipsec-tunnels) says which devices report them, and how.
 
 - **One end and Other end:** the device, its name for the tunnel, its interface, and its address. *Not a device here* means that NerdPoll holds no single device with the far address.
 - **State:** *Up*, *Down*, or *Not said*. When the two ends differ, the tunnel is down only if neither says that it is up.
@@ -729,11 +741,11 @@ What a finding is about opens: an endpoint's details, a certificate on **Certifi
 
 Filter by severity, rule, network, and text. The severity buttons keep their counts as you filter, so you can see what is left at each level.
 
-![The Findings tab: severity buttons All 30, Critical 2, High 19, Medium 7, and Low 2, a search box and a rule filter, then the list, most severe first. SSL 3.0 offered on 192.0.2.250:992 Telnet over TLS is open, showing why it matters (POODLE), what to do (turn SSL 3.0 off), and its source, RFC 7568; below it Certificate expired on access1's certificate, then high findings for SHA-1 SSH key exchange, a 1024-bit SSH host key, and TLS 1.0 and 1.1.](images/crypto-findings.png)
+![The Findings tab: severity buttons with their counts, a search box, and a rule filter, then the list. The first finding, SSL 3.0 offered, is open and shows why it matters, what to do, and its source.](images/crypto-findings.png)
 
 Findings are worked out each time you read them, from what crypto scans and discovery stored. Nothing is sent to a device. A fixed endpoint loses its findings with the next crypto scan that sees it fixed. SNMP findings come from discovery alone, so a network has them before its first crypto scan.
 
-**Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview's expiring card, the `certificate-expiring` finding, and the [expiry alert](#certificate-expiry-alerts-and-metrics) all use it.
+**Certificate expiry warning (days)**, on **Settings & outputs** under **Crypto scans**, sets when a certificate counts as expiring: 30 days by default, 1 to 365. The Overview, the `certificate-expiring` finding, and the [expiry alert](#certificate-expiry-alerts-and-metrics) all use it.
 
 ### Accept a finding
 
@@ -770,7 +782,7 @@ The **Overview** has a **Post-quantum readiness** group:
 
 Each key type opens the certificates or SSH servers that use it. **TLS without it**, **SSH without it**, and, where a scan found VPN gateways, **VPN without it** open the endpoints that offer no post-quantum key exchange.
 
-![Post-quantum readiness in the dark theme: key exchange 56%, 9 of 16 endpoints offering ML-KEM or another post-quantum key exchange, with a bar and the buttons TLS without it and SSH without it; certificate keys 0 of 8 post-quantum, RSA 5 and EC 3, both Classical; SSH host keys 0 of 3, ECDSA P-384, Ed25519, and ssh-rsa, all Classical.](images/crypto-readiness-dark.png)
+![Post-quantum readiness in the dark theme: key exchange at 56%, 9 of 16 endpoints, then the certificate and SSH host key types, all classical.](images/crypto-readiness-dark.png)
 
 ### Finding rules
 
@@ -1104,7 +1116,7 @@ Tell the people who run the VPN first. Allowlist the NerdPoll host if their gate
 
 - **Every suite and group MySQL takes.** NerdPoll reads its versions and certificate, and [stops there](#mysql-in-few-connections).
 - **A VPN gateway's authentication.** NerdPoll stops before IKE_AUTH. So it does not read the gateway's certificate, the kind of pre-shared key it uses, or the IPsec (ESP) proposals it would take. What its tunnels run with now, the device itself can say: see [Tunnels between devices](#tunnels-between-devices).
-- **What a gateway outside a cloud is configured to offer.** Only a cloud VPN tunnel's IKE settings, from the provider's API, are compared with its gateway, under [VPNs checked from both ends](#vpns-checked-from-both-ends). A tunnel between two devices shows what it runs with, not what else its ends would take.
+- **What a gateway outside a cloud is configured to offer.** [VPNs checked from both ends](#vpns-checked-from-both-ends) needs the IKE settings a cloud provider's API gives. A tunnel between two devices shows what it runs with, not what else its ends would take.
 - **A UDP service that answers only peers it knows**: silence is recorded as silence, never as closed.
 - **The host key of an SSH server that offers only key exchanges NerdPoll does not have.** The key is listed as not read. Its algorithms are read.
 

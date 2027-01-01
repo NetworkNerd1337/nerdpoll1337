@@ -69,7 +69,9 @@ NerdPoll reads a console on your own network: a UniFi gateway or Cloud Key, or a
 2. Open **Settings** › **Control Plane** › **Integrations**. Some versions put **Integrations** in another place in the settings.
 3. Create an API key, and copy it. The console shows it once.
 
-If there is no **Integrations** page, update the Network application first. A UniFi key has the rights of the account that made it, so make it with an account that can only view, if your version lets such an account make one. NerdPoll only reads, whatever the key allows.
+If there is no **Integrations** page, update the Network application first.
+
+The key has the rights of the account that made it. If your version allows it, make the key with an account that can only view. NerdPoll only reads, whatever the key allows.
 
 ### Add the UniFi credential
 
@@ -129,7 +131,9 @@ Every call is a `GET`. There are no others.
 | `GET /proxy/network/api/s/{site}/stat/device` | Port labels, port addresses, networks, bundles, serial numbers, and LLDP neighbors |
 | `GET /proxy/network/api/s/{site}/stat/sta` | The hosts, only when the network collects endpoints |
 
-The first three are Ubiquiti's documented API. It has no neighbors and no port labels, so NerdPoll also makes the last two, which are the ones the console's own pages use. Ubiquiti does not document them, and an update can change them. When the console refuses them, NerdPoll stores the devices and the states of their ports, and the scan's log says what is missing.
+The first three are Ubiquiti's documented API, which has no neighbors and no port labels. So NerdPoll also makes the last two, which the console's own pages use.
+
+Ubiquiti does not document those two, and an update can change them. When the console refuses them, NerdPoll still stores the devices and the states of their ports. The scan's log says what is missing.
 
 ## Meraki
 
@@ -340,9 +344,12 @@ NerdPoll signs in with one `POST` to `/dna/system/api/v1/auth/token` at the cred
 
 ## What a scan stores
 
-Each device a controller manages becomes a device in the inventory, with its interfaces, neighbors, and links. **Read by** on its page names the controller, such as `UniFi controller` or `Meraki dashboard`. It takes part in the [map](features.md#map), the [change history](discovery.md#change-history), [NerdGram diagrams](nerdgram.md), the [exports](features.md#exports), and the [NetBox sync](integrations.md#netbox) as a polled device does.
+Each device a controller manages becomes a device in the inventory, with its interfaces, neighbors, and links. **Read by** on its page names the controller, such as `UniFi controller` or `Meraki dashboard`.
 
-It is left out where another program would have to sign in to it or ask it by SNMP: the Ansible inventory and the Prometheus target list. [Crypto scans](crypto.md) need a network of devices.
+- **It takes part as a polled device does** in the [map](features.md#map), the [change history](discovery.md#change-history), [NerdGram diagrams](nerdgram.md), the [exports](features.md#exports), and the [NetBox sync](integrations.md#netbox).
+- **It is left out** where another program would have to sign in to it or ask it by SNMP: the Ansible inventory and the Prometheus target list.
+
+[Crypto scans](crypto.md) need a network of devices.
 
 ### Sites
 

@@ -224,7 +224,8 @@ If you set the key with `NERDPOLL_SECRET_KEY`, set the same one on both masters.
 
 Both are under **High availability** on the master.
 
-- **Compare the copies** checks every table on both masters, row by row, at the same moment. Work goes on meanwhile. It says that they are the same, or which tables differ and how many rows each side has. The two may differ in when someone last signed in or used an API token, because each master counts that itself.
+- **Compare the copies** checks every table on both masters, row by row, at the same moment. Work goes on meanwhile. It says that they are the same, or which tables differ and how many rows each side has.
+  - The two may differ in when someone last signed in or used an API token. Each master counts that itself.
 - **Copy again** replaces the whole copy on the HA master with a new one. Use it when a comparison finds a difference, or when the copy does not catch up. Scans go on, but the HA master cannot take over until it is done. It is also on the HA master's own Cluster page.
 
 ### When the HA master takes over
@@ -318,7 +319,13 @@ On either master, the page has a [picture of the cluster](#the-picture-of-the-cl
 
 A slave that does not reach the HA master, while the master does, says so on its tile. After a takeover it could not follow.
 
-On a slave, the page shows its master, a picture of its connections, whether it is connected, when it last had contact, and how many reads it has under way. When it is not connected, the page says why. A slave that loses its master keeps trying, and comes back by itself.
+On a slave, the page shows:
+
+- its master, and a picture of its connections;
+- whether it is connected, and if not, why;
+- when it last had contact, and how many reads it has under way.
+
+A slave that loses its master keeps trying, and comes back by itself.
 
 Every signed-in user can see the page. Only administrators can change anything on it. Of these changes, an [API token](api.md#what-a-token-cannot-do) can only switch over.
 
@@ -441,9 +448,11 @@ backend masters
 ```
 
 - **Reaching the nodes:** the proxy must reach port `8790` of both. Each node must listen on an address the proxy reaches (`HOST` for Node.js, the published port in Docker), and allow only the proxy to it.
-- **The path from the proxy to NerdPoll** is plain HTTP in this example. To encrypt it, turn on [HTTPS](https.md#in-a-cluster) on both masters and add this to `default-server`: `ssl verify required ca-file /etc/haproxy/nerdpoll-ca.crt`. For [generated certificates](https.md#generate-a-certificate), put both nodes' certificates in that file. The certificates must be for the addresses the proxy checks: add `verifyhost` with the name in the certificate.
+- **The path from the proxy to NerdPoll** is plain HTTP in this example. To encrypt it, turn on [HTTPS](https.md#in-a-cluster) on both masters, and add this to `default-server`: `ssl verify required ca-file /etc/haproxy/nerdpoll-ca.crt`.
+  - With [generated certificates](https.md#generate-a-certificate), put both nodes' certificates in that file.
+  - The certificates must be for the addresses the proxy checks. Add `verifyhost` with the name in the certificate.
 - **Settings on both nodes:** `NERDPOLL_TRUST_PROXY=1` and `NERDPOLL_COOKIE_SECURE=true`. See [Remote access](configuration.md#remote-access).
-- **Keep `rise` at 3 or more.** A master that comes back after it was replaced says for a moment that it is in charge, until it has asked the other one. Three good answers in a row, 2 seconds apart, take longer than that.
+- **Keep `rise` at 3 or more.** A master that comes back after it was replaced says that it is in charge until it has asked the other one. That takes only a moment, and three good answers in a row, 2 seconds apart, outlast it.
 - **Sessions are not copied.** After a takeover or a switch, people sign in again. API tokens go on working.
 - **To open the HA master itself**, for example to take over by hand, use its own address.
 - **Keep the cluster port off the proxy.** This address is for people and programs. Nodes find both masters by themselves.

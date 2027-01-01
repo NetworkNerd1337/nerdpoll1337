@@ -123,7 +123,7 @@ npm start
 | Command | What it checks |
 | --- | --- |
 | `node scripts/check-supply-chain.mjs` | The workflows, manifests, and lockfiles. See [Repository scripts](#repository-scripts). |
-| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve, `CHANGELOG.md` has `## Unreleased` and no bullet outside a section, the root, `server`, and `client` versions agree, the Compose files name the right images, and no script with `pipefail` pipes into `grep -q`. |
+| `node scripts/check-repo.mjs` | Relative Markdown links and anchors resolve.<br>`CHANGELOG.md` has `## Unreleased`, and no bullet outside a section.<br>The root, `server`, and `client` versions agree.<br>The Compose files name the right images.<br>No script with `pipefail` pipes into `grep -q`. |
 | `node scripts/check-routes.mjs` | The route gate. See [Repository scripts](#repository-scripts). |
 | `node scripts/check-acceptance.mjs` | The acceptance gate. See [Repository scripts](#repository-scripts). |
 | `npm run typecheck --prefix server` (and `client`) | TypeScript, strict. |
@@ -133,7 +133,7 @@ npm start
 | `npm test --prefix e2e` | The browser gate: every acceptance row in Chromium. See [Browser tests](#browser-tests). |
 | `npm run test:quick --prefix e2e` | The quick set of those rows. |
 | `node scripts/browser-scope.mjs origin/main` | Says which browser tests your change needs. See [Which browser tests run](#which-browser-tests-run). |
-| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001: sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, restart, the guides behind the **Docs** button, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
+| `scripts/docker-smoke.sh <image>` | Runs a built image read-only as uid 1001.<br>It checks sign-in, the forced password change, an encrypted credential, a loopback SNMP scan, and a restart.<br>It also checks the guides behind the **Docs** button, HTTPS with a certificate made by `openssl`, and an unwritable data directory. |
 | `scripts/agent-smoke.sh <image>` | Makes the [polling agent's](agent.md) file in a built image, loads it into Docker, and joins a master with it. Checks that it runs as uid 1001 and opens no port. |
 
 ### Repository scripts
@@ -196,7 +196,11 @@ The full set takes about 26 minutes of tests. CI runs it as [four groups at once
 | A push to `main` | None: its pull request ran them |
 
 - **More than the files ask for.** Put the label `full browser tests` on the pull request. The full set starts at once, and every later push runs it too. The run the label starts is a check of its own, which **verify** does not wait for: wait for it before you merge.
-- **The quick set** is the tests tagged `@quick`: the first sign-in, credentials, networks and scans, devices, changes, MIBs, crypto inventory and CBOM, NerdGram connections, subnets, users, viewers, signing out, and every page opened once without an error. They pass without the rows that are not tagged.
+- **The quick set** is the tests tagged `@quick`, which pass without the others. They cover:
+  - signing in and out, users, and viewers;
+  - credentials, networks, scans, devices, changes, MIBs, and subnets;
+  - the crypto inventory, the CBOM, and NerdGram connections;
+  - every page, opened once without an error.
 - **What it can miss.** A change to one page can break a row only the full set has. The release finds it, before anything is published.
 - **The guides.** The app shows them, but a change to them runs no browser test: `client/test/docs.test.ts` and `check-repo.mjs` check their Markdown, links, and pictures.
 
