@@ -31,13 +31,15 @@ Everything NerdPoll knows lives in one folder:
 | `nerdpoll.db` | The [database](#what-the-database-holds). |
 | `nerdpoll.db-wal`, `nerdpoll.db-shm` | SQLite's write-ahead log and its index. They exist while NerdPoll runs and hold changes not yet merged into `nerdpoll.db`. |
 | `secret.key` | The key that encrypts every stored secret. Not present when you set `NERDPOLL_SECRET_KEY`. See [The encryption key](#the-encryption-key). |
-| `node.json` | This NerdPoll's place in a [cluster](distributed.md): its certificate, and its private key, encrypted with the key above. Only in a node of a cluster. The `backup` command does not copy it. A [polling agent](agent.md) has only this file, its own `secret.key`, and `status.json`, and needs no backup. |
+| `node.json` | This NerdPoll's place in a [cluster](distributed.md): its certificate, and its private key, encrypted with the key above. Only in a node of a cluster. The `backup` command does not copy it. |
 | `before-joining.db`, `before-stepping-down.db` | What this node held before it copied another master's database, as the [HA master](distributed.md#add-an-ha-master) of a cluster. NerdPoll does not read them; delete them when you no longer need them. |
 | `before-joining.key` | This node's old key from that time, when it had its own. Delete it with the files above. |
 | `backups/` | Backups made by the [`backup` command](#online-backup), unless you sent them elsewhere. Mode 0700, each file 0600. |
 | `initial-admin-password.txt` | The one-time password of the built-in `admin` account. Written only when NerdPoll creates or resets that account. NerdPoll deletes it when the built-in admin's password is changed. |
 
-NerdPoll creates the folder with mode 0700 and every file in it with mode 0600, so only the account that runs NerdPoll (uid 1001 in Docker) can read them.
+NerdPoll creates the folder with mode 0700 and every file in it with mode 0600. Only the account that runs NerdPoll (uid 1001 in Docker) can read them.
+
+A [polling agent](agent.md) has only `node.json`, its own `secret.key`, and `status.json`. It needs no backup.
 
 ### What the database holds
 

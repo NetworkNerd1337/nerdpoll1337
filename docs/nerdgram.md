@@ -271,9 +271,9 @@ There is one link per pair of interfaces. A link that both devices report is sen
 | 1 | Cloud links: a subnet to its gateway, a VPC to its transit gateway, a VPN tunnel to the customer gateway, a VNet peering | Solid |
 | 2 | CDP and LLDP links | Solid |
 | 3 | OSPF, BGP, EIGRP, and IS-IS adjacencies, and point-to-point subnets that two polled devices share | Dashed |
-| 4 | A host identified by AI, on the switch port it was learned on | Dashed |
+| 4 | An [identified host](#devices), on the switch port it was learned on | Dashed |
 
-- **Inferred links** are those in the third and fourth rows. Those in the third are added only between devices not already joined, with `inferred: true` and a label such as `OSPF`, `OSPFv3`, `BGP AS 64500`, `EIGRP AS 100`, `IS-IS`, or `subnet 198.51.100.72/30`.
+- **Inferred links** are those in the third and fourth rows, sent with `inferred: true`. Those in the third are added only between devices not already joined. Their label says why: `OSPF`, `OSPFv3`, `BGP AS 64500`, `EIGRP AS 100`, `IS-IS`, or `subnet 198.51.100.72/30`.
 - **OSPFv3 over link-local addresses:** two routers are paired by router ID. See [IPv6 routing peers](discovery.md#ipv6-routing-peers).
 - **A port-channel** is one link between the two port-channel interfaces, not one per member port. Its label gives the member count, such as `LAG, 2 members`.
 - **VRFs:** a subnet link within one VRF names it, as in `subnet 203.0.113.200/30, VRF GUEST`. Two interfaces in different VRFs are never linked.
@@ -620,7 +620,8 @@ Turn **Check what is in use against NerdGram's IP and VLAN plans** off on the co
 | **Plan** | The plan or cable map, each diagram that was checked against it, and when. |
 
 - **The newest check is first.** A difference that several diagrams report is one row that names each of them.
-- **Network** and **Kind** choose what to list. The address keeps them, so a link opens the same list. **Planned, but not seen** is under **Not a difference**, and is listed only when you choose it.
+- **Network**, **Site**, and **Kind** choose what to list. The address keeps them, so a link opens the same list.
+- **Planned, but not seen** is under **Not a difference** in **Kind**, and is listed only when you choose it.
 - **Export CSV** saves what the filters match.
 - **Accept,** for an administrator, takes a known difference out of the list and its counts, with a reason. See [Accept a finding](crypto.md#accept-a-finding).
 - **Plans and cable maps**, below, says when each one was last checked, how many differences it has, and why a check failed.

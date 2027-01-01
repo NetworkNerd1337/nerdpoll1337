@@ -77,7 +77,10 @@ A pull request does not bump the version. Add the change under `## Unreleased` i
 - Use relative links between pages. `node scripts/check-repo.mjs` fails when a relative link or a `#anchor` does not resolve.
 - Examples use synthetic data only: documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `example.com` names, and placeholder credentials. Never a real host name, address, community, or token.
 - Give each shell command its own code block, so it can be copied on its own.
-- **Use only the Markdown NerdPoll draws.** That is headings, paragraphs, lists, tables, fenced code blocks, quotes, links, images, bold, italics, code, `<br>`, and comments on a line of their own. Any other HTML shows as text. `client/test/docs.test.ts` fails on what it does not know.
+- **Use only the Markdown NerdPoll draws.** `client/test/docs.test.ts` fails on what it does not know, and other HTML shows as text. These work:
+  - headings, paragraphs, lists, tables, quotes, and fenced code blocks;
+  - links, images, bold, italics, and code;
+  - `<br>`, and comments on a line of their own.
 - Screenshots go in `images/`, taken at 1280 by 800 from a lab with synthetic devices. Every image has alt text that says what it shows.
 
 ### Page template

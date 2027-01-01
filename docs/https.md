@@ -489,7 +489,8 @@ Choose **Renew** on the card. NerdPoll makes a new certificate for the same name
 
 With **Renew automatically**, NerdPoll does that by itself 60 days before the expiry:
 
-- It works while HTTPS is on. It is off until you turn it on, because browsers warn once more after each renewal, and computers and scripts that trust the old certificate need the new one.
+- It works while HTTPS is on.
+- It is off until you turn it on. After each renewal, browsers warn once more, and computers and scripts that trust the old certificate need the new one.
 - Each renewal is in the [audit log](users.md#audit-log) as `https.renew`.
 - If a renewal fails, NerdPoll tries again every day, and the warning on the dashboard says so.
 - It applies to generated certificates only.

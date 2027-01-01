@@ -326,7 +326,7 @@ To get more clues:
 - turn on **Collect endpoints** for the maker in each MAC address;
 - run a crypto scan of the host's network.
 
-![The Unknown hosts tab of Devices: how many hosts wait, a neighbor accepted as a Synology DiskStation, and a printer named from the description of its switch port, with buttons to accept, correct, or reject](images/ai-hosts.png)
+![The Unknown hosts tab of Devices: a neighbor accepted as a Synology DiskStation, and a printer with buttons to accept, correct, or reject](images/ai-hosts.png)
 
 | Status | What it means |
 | --- | --- |
@@ -339,7 +339,7 @@ To get more clues:
 
 **Ask again** asks once more about the hosts nobody has decided on, for example after you change the model.
 
-An assistant can do this too, over [MCP](mcp.md): `list_unknown_hosts` and `identify_hosts`. Accepting a suggestion is left to people.
+An assistant can list the hosts and ask about them too, over [MCP](mcp.md), with `list_unknown_hosts` and `identify_hosts`. Accepting a suggestion is left to people.
 
 ## Decide
 
@@ -370,7 +370,7 @@ The name of a host NerdPoll does not poll is always marked with who or what gave
 | [**The topology**](api.md#topology-links) and HTTP feeds | The field `identified` on the far end of a link |
 | [**The migration plan**](cbom.md#move-many-at-once) | One platform for hosts with the same name, marked **Identified, not polled**. The plan's CSV has the column **Identified as (not polled)** |
 
-![The Map of an office network: a switch NerdPoll polls, a neighbor named files with Synology DiskStation under it, and a network printer on a dashed line from its switch port, both with an AI mark that the legend explains](images/ai-map.png)
+![The Map of an office network: a named neighbor, and a network printer on a dashed line from its switch port, both with an AI mark](images/ai-map.png)
 
 - **Draw identified hosts**, under **Unknown hosts**, keeps them off the Map, NerdGram's diagrams, and the topology. The device's page and the migration plan keep the names.
 - What a neighbor reported about itself stays as it is. The name stands beside it.

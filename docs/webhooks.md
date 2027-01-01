@@ -1,6 +1,6 @@
 # Webhooks
 
-Tell a chat channel or another system when a device stops answering, a link is lost, a certificate is about to expire, or a scan, a sync, or a feed delivery fails.
+Tell a chat channel or another system when a device stops answering or something else changes, a certificate is about to expire, or a scan, a sync, or a delivery fails.
 
 [Back to the documentation index](README.md)
 
@@ -110,7 +110,7 @@ A webhook gets the events of every network, unless you limit it. Under **Network
 | `sync.failed` | A NerdGram sync, after a scan or by hand, could not send a network. | `<connection>: <network>: <the sync's error>` |
 | `feed.failed` | A delivery to an [HTTP feed](integrations.md#push-the-topology-after-each-scan) failed for good, after its retries or at once. A test does not raise it. | `<feed>: <network>: HTTP 500. Gave up after 5 attempts.` |
 | `netbox.failed` | A [NetBox](integrations.md#netbox) sync, after a scan or from **Sync now**, could not run, or NetBox refused some objects. It cannot run when NetBox is out of reach, or the token is refused or missing. A dry run does not raise it. | `<connection>: <network>: Could not reach NetBox at https://netbox.example.com: ECONNREFUSED.` or `<connection>: Created 0, changed 2, 40 unchanged. 2 refused by NetBox.` |
-| `cloud.failing` | A cloud scan could not read a region, subscription, or project, a [controller](controllers.md) scan could not read a site or organization, a [virtualization](virtualization.md) scan could not read a datacenter or node, or any of them could read nothing at all. | `AWS prod: could not read eu-west-1. See the scan's log.` |
+| `cloud.failing` | A scan could not read a part of its source, or nothing at all. A part is a cloud's region, subscription, or project, a [controller](controllers.md)'s site or organization, or a [virtualization](virtualization.md) product's datacenter or node. | `AWS prod: could not read eu-west-1. See the scan's log.` |
 | `cabling.differs` | A [cabling check](nerdgram.md#cabling-checked-against-neighbors) finds a port whose neighbor differs from a NerdGram cable map. The check runs after a sync or from **Check cabling now**. Once for each finding the check before did not have. | `NerdGram: Sites/HQ.cablemap.json: core1 GigabitEthernet1/0/2 sees dist3 Ethernet1. C-102 records core1 Gi1/0/2 to dist2 Ethernet1.` |
 | `ipplan.differs` | An [IP and VLAN plan check](nerdgram.md#ip-and-vlan-plans-checked-against-what-is-in-use) finds an address, VRF, gateway, VLAN, or host that differs from a NerdGram plan. It runs after a sync or from **Check IP plans now**. Once for each finding the check before did not have. | `NerdGram: HQ addressing: core1 Vlan20: 198.51.100.10 is not the gateway of 198.51.100.0/24. The plan's gateway is 198.51.100.1.` |
 | `crypto.certificate_expiring` | A certificate an endpoint sends came within the [certificate expiry warning](crypto.md#certificate-expiry-alerts-and-metrics) (30 days unless you change it), or expired. Once for each, per certificate and network. Also for NerdPoll's own [HTTPS certificate](https.md#before-the-certificate-expires), with no network. | `Certificate www.example.com: expires 2027-01-31, in 12 days. Sent by 192.0.2.10:443 (edge1.example.com).` |

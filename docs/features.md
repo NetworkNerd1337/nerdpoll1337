@@ -142,11 +142,11 @@ In a cluster, the menu depends on the node:
 
 **Docs**, at the top right of every page, opens the guide to that page in a new tab, at the section about it. The page you were on stays as it is. On the dashboard it opens the [documentation index](README.md).
 
-- **The guides come with NerdPoll.** They are those of the version you run, named at the top of the tab with its [code name](releases.md#code-names), and they need no internet access.
+- **The guides come with NerdPoll.** They match the version you run, which the top of the tab names with its [code name](releases.md#code-names). They need no internet access.
 - **Links between guides** stay in the tab. A link marked with an arrow leaves NerdPoll and opens a tab of its own.
 - **Everyone who is signed in** can read them, on every node of a [cluster](distributed.md).
 
-On a narrow window the button is its icon alone.
+On a narrow window, **Docs** and **About** show only their icons.
 
 ### The About button
 
@@ -159,8 +159,6 @@ On a narrow window the button is its icon alone.
 It also links to the project on GitHub, the releases, bug reports, these guides, and the license.
 
 NerdPoll never checks for a newer version by itself. To see whether there is one, open **Releases** in the pop-up.
-
-On a narrow window the button is its icon alone.
 
 ### Appearance
 
@@ -196,20 +194,15 @@ A form closes on **Cancel**, Escape, or ✕. A click outside it closes it only w
 
 ### Long lists
 
-Every list that can grow past one screen pages the same way, 10 rows at a time to start. That covers every inventory and configuration list, every tab of **Crypto inventory** and **CBOM**, and each table on a device's page. Under the list:
+Every list that can grow past one screen pages the same way, 10 rows at a time to start. Under the list:
 
 - **The count**, such as `11–20 of 87`, says which rows are on screen, out of how many.
-- **Previous** and **Next** move a page. The numbers between them go straight to a page, with the current one marked.
-- **More than seven pages:** the numbers keep the first, the last, and those around the current page, with `…` between.
-- **Per page** shows 10 to 100 rows, in steps of 10. A new size starts again at page 1.
+- **Previous** and **Next** move one page, and the numbers between them go straight to a page. On a phone, `Page 3 of 9` takes their place.
+- **Per page** shows 10 to 100 rows, in steps of 10.
 
-Also:
+A list that fits on one page shows none of this. A new search, filter, or page size starts again at page 1.
 
-- A list that fits on one page shows none of this.
-- A new search or filter starts again at page 1.
-- When rows are deleted or a filter narrows the list, a page that no longer exists falls back to the last one.
-- For a list that is a page of its own, the address keeps the page and its size (`?page=3&size=20`). A reload, a bookmark, or a shared link opens the same rows.
-- On a phone the page numbers give way to `Page 3 of 9`.
+When the list is a page of its own, the address keeps the page and its size (`?page=3&size=20`). A reload, a bookmark, or a shared link opens the same rows.
 
 ## Dashboard
 
@@ -323,14 +316,14 @@ These filters have the same order, names, and choices on every page that has the
 - **Clear filters** takes them all away. On **Crypto inventory** and **CBOM**, **Clear network and site** does.
 - The address keeps them as `networkId`, `site`, `vendor`, `platform`, `osVersion`, and `role`, with `none` for **None**. A link such as `/devices?platform=IOS+XE&osVersion=17.9.1` opens the list that way.
 - Each page's export holds exactly what its filters match.
-- A site is a device's. With one chosen, a page leaves out what belongs to no device, such as a crypto endpoint at an address no device holds, or a change whose device was deleted. It says how many.
+- A site is a device's. With one chosen, a page leaves out what belongs to no device, and says how many. Examples are a crypto endpoint at an address no device holds, and a change whose device was deleted.
 
 ### Interfaces and endpoints
 
 Two tabs of **Devices** list the ports and the hosts of every device at once:
 
 - **Interfaces:** each port's device, name, description, state, speed, addresses, VRF, VLANs, and port-channel.
-- **Endpoints:** each [host learned on an access port](discovery.md#endpoints), with the device, port, VLAN, MAC and IP addresses, [name](#unknown-hosts) or [virtual machine](virtualization.md#virtual-machines), and when it was first and last seen.
+- **Endpoints:** each [host learned on an access port](discovery.md#endpoints), with the device, port, VLAN, and MAC and IP addresses. Each also has its [name](#unknown-hosts) or [virtual machine](virtualization.md#virtual-machines), and when it was first and last seen.
 
 To find something:
 
@@ -407,7 +400,7 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 
 | Field | What it shows |
 | --- | --- |
-| **Read by** | `SNMP`, `SSH only (no SNMP answer)` for a device found by SSH discovery, `gNMI (OpenConfig)` for one read over [gNMI](discovery.md#gnmi-polling), `UniFi controller`, `Meraki dashboard`, `Juniper Mist`, `Aruba Central`, or `Catalyst Center` for one read through its [controller](controllers.md), `vCenter` or `Proxmox VE` for a [virtualization host](virtualization.md), `AWS`, `Azure`, or `GCP`. In a [cluster](distributed.md), also the node that read it. |
+| **Read by** | `SNMP`, `SSH only (no SNMP answer)`, `gNMI (OpenConfig)`, or the [controller](controllers.md), [virtualization product](virtualization.md), or [cloud](cloud.md) it was read from, such as `UniFi controller`, `vCenter`, or `AWS`. In a [cluster](distributed.md), also the node that read it. |
 | Version and credential | The SNMP version and credential that answered. For a device read over gNMI, **gNMI** and the gNMI credential instead. |
 | Controller | For a device read through a controller: its site there, its Meraki network, its vCenter datacenter, or its Proxmox VE cluster, and the MAC address the controller knows it by. |
 | Times | Uptime, and when the device was first seen, last answered, and last polled. |
@@ -452,7 +445,7 @@ A device that presents a [different SSH host key](discovery.md#ssh-host-keys) th
 - **Other members** names the others and what they do, linked when NerdPoll polls them. When a firewall does not say which device its peer is, the card says so.
 - See [Redundancy](discovery.md#redundancy).
 
-**IPsec tunnels**, on a router or a firewall that has site-to-site VPNs: each tunnel with its far end, linked when NerdPoll polls it, whether it is up, and the algorithms it runs with, as far as the device says. A weak one is marked. See [IPsec tunnels](discovery.md#ipsec-tunnels).
+**IPsec tunnels**, on a router or a firewall that has site-to-site VPNs: each tunnel with its far end, whether it is up, and the algorithms it runs with, as far as the device says. The far end is a link when NerdPoll polls it, and a weak algorithm is marked. See [IPsec tunnels](discovery.md#ipsec-tunnels).
 
 **Routing peers** lists OSPF neighbors (OSPFv2 and OSPFv3), BGP peers over IPv4 and IPv6, and EIGRP and IS-IS neighbors.
 
@@ -543,7 +536,7 @@ When a diagram was [checked against an IP and VLAN plan](nerdgram.md#ip-and-vlan
 
 **Map** draws your networks as NerdPoll found them. It uses the same [topology export](integrations.md#read-the-topology) scripts read, so it needs no NerdGram. It is view only: to lay out, edit, and share diagrams, see [Sending diagrams to NerdGram](nerdgram.md).
 
-![The Map with every network together: the AWS gateways in the top layer, the WAN routers below them joined to the transit gateway by IPsec tunnels, dashed OSPF and BGP links between the routers, and switches and load balancers in the layers underneath.](images/map.png)
+![The Map with every network together: cloud gateways at the top, routers joined to them by IPsec tunnels, and switches and load balancers underneath.](images/map.png)
 
 - **Network:** choose one, or **All networks** to draw every network in one picture with the [hybrid links](cloud.md#hybrid-links) between them. That takes the first 200 networks, by name.
 - **Site** narrows it to one site's devices.
@@ -607,7 +600,7 @@ The address keeps what you chose, so a link to the map opens the same view. The 
 - Each mark is a ring, a badge with a sign or a letter, and a colour, so it never relies on colour alone. A legend above the status legend shows each one.
 - The address keeps the overlay and its window (`/map?overlay=changes&since=7d`), so a link opens the same view.
 
-![The Map of the HQ network with the Crypto overlay: each device ringed and badged by its worst crypto finding, H in orange for high on the routers and switches, C in dark red for critical on the UPS, a PQ tag on the post-quantum ready firewall, with the Crypto legend above the status legend, and core1's findings listed under the map.](images/map-overlays.png)
+![The Map of the HQ network with the Crypto overlay: each device ringed and badged by its worst crypto finding, the two legends, and core1's findings listed under the map.](images/map-overlays.png)
 
 #### Changes on the map
 
@@ -707,51 +700,38 @@ The map draws up to 500 devices at once. Over that it draws nothing and asks you
 
 ## Crypto inventory
 
-**Crypto inventory** lists the cryptography your network's addresses offer, and what discovery already knows about it. [Crypto inventory](crypto.md) says what a crypto scan sends, how to tell your security team, and every limit.
+**Crypto inventory** lists the cryptography your network's addresses offer, and what discovery already knows about it. The [Crypto inventory](crypto.md) guide says what a crypto scan sends, how to tell your security team, and every limit.
 
 A crypto scan is never part of a discovery scan. An administrator allows it per network, confirms they are authorized to, and starts it from **Networks** with **Crypto scan**.
 
-![Crypto inventory: findings by severity, then TLS, SSH, and STARTTLS cards for every network, each card counting what it opens: TLS versions, post-quantum key exchange, certificates, SSH algorithms and host keys, and which mail, file, chat, directory, database, and Remote Desktop ports upgrade to TLS and which stay in plain text](images/crypto.png)
+![Crypto inventory: findings by severity, then cards for TLS, SSH, and STARTTLS, each counting the endpoints or certificates it opens.](images/crypto.png)
 
 What it finds:
 
-- **TLS**: each port's versions, cipher suites, key exchange groups (post-quantum ones marked **PQ**), ALPN, certificate chain, and whether the chain verifies.
-- **SSH**: each server's software, algorithms (legacy ones in red), and host keys.
+- **TLS**: each port's versions, cipher suites, key exchange groups, and certificate chain, and whether the chain verifies.
+- **SSH**: each server's software, algorithms, and host keys.
 - **STARTTLS**: which mail, file, chat, directory, database, and Remote Desktop services switch to TLS, and which stay in plain text.
-- **VPN gateways, DTLS, and QUIC**, on networks that also ask for UDP: what each gateway takes in IKE (IKEv2 and IKEv1, every transform, and ML-KEM), and what DTLS and QUIC services offer. QUIC is HTTP/3, DNS over QUIC, and SMB over QUIC.
+- **VPN gateways, DTLS, and QUIC**, on networks that also ask for UDP: what each gateway takes in IKE, and what DTLS and QUIC services offer.
 - **Cloud VPN tunnels**, each checked against the gateway at its other end.
-- **From discovery**: SNMP, pinned SSH keys, and cloud VPN tunnels.
+- **From discovery**: SNMP, pinned SSH keys, and the VPN tunnels clouds and devices report.
 
-The **Overview** at the top is for one network or all. Each card opens what it counts:
-
-| Group | What it counts |
-| --- | --- |
-| **Findings** | Critical, high, medium, and low, over a bar split by severity. |
-| TLS | Endpoints, post-quantum key exchange with a bar for its share, TLS 1.3, and SSL 3.0, TLS 1.0, or 1.1. Certificates that are expired, expire within the warning window (30 days by default), or are self-signed. Endpoints that do not verify. |
-| SSH | Endpoints, post-quantum key exchange, legacy algorithms, and host keys. |
-| STARTTLS | Ports, those that upgrade to TLS, and those left in plain text, in red. |
-| **VPN, DTLS, and QUIC** | Once a network asks for UDP: IKE endpoints, post-quantum IKE, gateways that still take IKEv1, and DTLS and QUIC endpoints. |
-| **Post-quantum readiness** | The share of endpoints with post-quantum key exchange, and each certificate and SSH host key type, classical or post-quantum. |
+The **Overview** at the top is for one network or all. It counts findings by severity, then TLS, SSH, STARTTLS, and VPN endpoints, and [post-quantum readiness](crypto.md#post-quantum-readiness). Each card opens what it counts. See [The Overview](crypto.md#the-overview).
 
 Under it are the tabs. Most have filters and a search, and **Details** on each row:
 
 | Tab | What it lists |
 | --- | --- |
-| **Findings**, the first | Every rule an endpoint, certificate, or device breaks, most severe first. There are 36 rules, each with its severity. **Why and what to do** gives the reason, the fix, and the source (an RFC, a NIST publication, or a CVE). See [Findings](crypto.md#findings-and-post-quantum-readiness). |
-| **Endpoints** | One row per open port. Pills mark STARTTLS and UDP ports. **Details** shows every version, group, and suite, and the chain, each certificate with **Download PEM**. See [Endpoints](crypto.md#endpoints). |
-| **SSH** | One row per SSH server: its software, **Post-quantum** or **Classical only** key exchange, legacy algorithms, and host keys, with **Pinned** on the key discovery pinned. See [The SSH tab](crypto.md#the-ssh-tab). |
-| **VPN (IKE)** | One row per IKE endpoint on UDP 500 or 4500: its IKE versions, the proposal it chose, and the transforms it takes. **Cloud tunnels**, beside it, compares each cloud tunnel with its gateway, and **Device tunnels** lists the [tunnels between your own devices](crypto.md#tunnels-between-devices). |
-| **Certificates** | Each certificate once, soonest expiry first, with weak keys and SHA-1 signatures in red. **Download** saves it as PEM. See [Certificates](crypto.md#certificates). |
-| **From discovery** | Without a crypto scan: SNMP versions and protocols, pinned SSH host keys, and the IPsec tunnels of clouds and devices. Each is rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown. |
-| **Crypto scans** | Every crypto scan with its ports, progress, and log, and who started it (**Scheduled** for its schedule). [What changed](crypto.md#what-changed) counts what differs from the scan before. **Log** lists each change. |
-
-- **Pills on Endpoints:** `STARTTLS · SMTP` in green switched to TLS, and `Plain text · POP3` in red did not. `UDP · DTLS`, `UDP · QUIC`, and `UDP · IKE` are in teal, with the address ending `/udp`. **Details** of a STARTTLS port shows exactly what NerdPoll sent before TLS.
-- **Cloud tunnels** covers AWS, Azure, and Google Cloud IPsec tunnels. It shows the IKE policy the cloud side asks for (configured, or the provider's defaults) against what the gateway takes. Where their versions, proposals, or ML-KEM do not meet, it is a finding. See [VPNs checked from both ends](crypto.md#vpns-checked-from-both-ends) and [UDP: IKE, DTLS, and QUIC](crypto.md#udp-ike-dtls-and-quic).
-- **Changes on Crypto scans** read like `1 new`, `1 gone`, `1 certificate`. An administrator can **Cancel scan**.
+| [**Findings**](crypto.md#findings-and-post-quantum-readiness), the first | Every rule an endpoint, certificate, or device breaks, most severe first. **Why and what to do** gives the reason, the fix, and the source. |
+| [**Endpoints**](crypto.md#endpoints) | One row per open port, with its versions, key exchange, and certificate. |
+| [**SSH**](crypto.md#the-ssh-tab) | One row per SSH server: its software, key exchange, legacy algorithms, and host keys. |
+| [**VPN (IKE)**](crypto.md#ike-on-udp-500) | One row per IKE endpoint. **Cloud tunnels**, beside it, [compares each cloud tunnel with its gateway](crypto.md#vpns-checked-from-both-ends). **Device tunnels** lists the [tunnels between your own devices](crypto.md#tunnels-between-devices). |
+| [**Certificates**](crypto.md#certificates) | Each certificate once, soonest expiry first. **Download** saves it as PEM. |
+| [**From discovery**](crypto.md#from-discovery) | What needs no crypto scan, each rated **Current**, **Weak**, **Unprotected**, or **Noted**. No secret is shown. |
+| [**Crypto scans**](crypto.md#the-crypto-scans-tab) | Every crypto scan with its ports, progress, log, who started it, and [what changed](crypto.md#what-changed). An administrator can **Cancel scan**. |
 
 To take it elsewhere:
 
-- **Download CBOM** saves the inventory of one network or all as a [CycloneDX 1.7 CBOM](crypto.md#cbom) (or 1.6), for tools that track cryptography.
+- **Download CBOM** saves the inventory of one network or all as a [CycloneDX CBOM](crypto.md#cbom), for tools that track cryptography.
 - **Export CSV**, on the Endpoints, Certificates, and Findings tabs, saves the rows their filters match.
 - A [webhook](crypto.md#certificate-expiry-alerts-and-metrics) tells you when a certificate comes within the warning or expires.
 - The [metrics](monitoring.md#metrics) carry each certificate's expiry and the findings by severity.
@@ -800,22 +780,21 @@ What you can do:
 
 ### The network form
 
-A network's **Kind** cannot change once saved:
+A network's **Kind** cannot change once saved. An optional field left empty reads everything the credential can read.
 
 | Kind | What the form asks for | More |
 | --- | --- | --- |
 | **Devices (SNMP and SSH)** | Targets, credentials, and how to read the devices, as below | [Discovering networks](discovery.md#2-define-a-network) |
-| **UniFi console** | A **UniFi credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add a UniFi network](controllers.md#add-a-unifi-network) |
-| **Meraki organizations** | A **Meraki credential**, optional **Organizations and networks** (empty reads every one the key can read), and whether to **Collect endpoints** | [Add a Meraki network](controllers.md#add-a-meraki-network) |
-| **Juniper Mist organizations** | A **Juniper Mist credential**, optional **Organizations and sites** (empty reads every one the token can read), and whether to **Collect endpoints** | [Add a Mist network](controllers.md#add-a-mist-network) |
-| **Aruba Central account** | An **Aruba Central credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add an Aruba Central network](controllers.md#add-an-aruba-central-network) |
-| **Cisco Catalyst Center** | A **Catalyst Center credential**, optional **Sites** (empty reads every one), and whether to **Collect endpoints** | [Add a Catalyst Center network](controllers.md#add-a-catalyst-center-network) |
-| **VMware vCenter** | A **vCenter credential**, and optional **Datacenters** (empty reads every one) | [Add a vCenter network](virtualization.md#add-a-vcenter-network) |
-| **Proxmox VE** | A **Proxmox VE credential**, and optional **Nodes** (empty reads every one) | [Add a Proxmox VE network](virtualization.md#add-a-proxmox-ve-network) |
-| **AWS account** | An **AWS credential**, the **Regions** to read, and whether to **Include EC2 instances** | [Add an AWS network](cloud.md#3-add-an-aws-network) |
-| **Azure subscriptions** | An **Azure credential**, optional **Subscriptions** (empty reads every one the credential can read), and whether to **Include virtual machines** | [Add an Azure network](cloud.md#azure-3-add-an-azure-network) |
-| **GCP projects** | A **GCP credential**, the **Projects** to read, and whether to **Include VM instances** | [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network) |
-
+| **UniFi console** | A **UniFi credential**, optional **Sites**, **Collect endpoints** | [Add a UniFi network](controllers.md#add-a-unifi-network) |
+| **Meraki organizations** | A **Meraki credential**, optional **Organizations and networks**, **Collect endpoints** | [Add a Meraki network](controllers.md#add-a-meraki-network) |
+| **Juniper Mist organizations** | A **Juniper Mist credential**, optional **Organizations and sites**, **Collect endpoints** | [Add a Mist network](controllers.md#add-a-mist-network) |
+| **Aruba Central account** | An **Aruba Central credential**, optional **Sites**, **Collect endpoints** | [Add an Aruba Central network](controllers.md#add-an-aruba-central-network) |
+| **Cisco Catalyst Center** | A **Catalyst Center credential**, optional **Sites**, **Collect endpoints** | [Add a Catalyst Center network](controllers.md#add-a-catalyst-center-network) |
+| **VMware vCenter** | A **vCenter credential**, optional **Datacenters** | [Add a vCenter network](virtualization.md#add-a-vcenter-network) |
+| **Proxmox VE** | A **Proxmox VE credential**, optional **Nodes** | [Add a Proxmox VE network](virtualization.md#add-a-proxmox-ve-network) |
+| **AWS account** | An **AWS credential**, the **Regions** to read, **Include EC2 instances** | [Add an AWS network](cloud.md#3-add-an-aws-network) |
+| **Azure subscriptions** | An **Azure credential**, optional **Subscriptions**, **Include virtual machines** | [Add an Azure network](cloud.md#azure-3-add-an-azure-network) |
+| **GCP projects** | A **GCP credential**, the **Projects** to read, **Include VM instances** | [Add a GCP network](cloud.md#gcp-3-add-a-gcp-network) |
 For a network of devices, the form has:
 
 - the targets and exclusions, the SNMP credentials to try, and SNMP timing;
@@ -1046,7 +1025,9 @@ One number in two networks is two VLANs.
 
 To narrow the list:
 
-- **When**: **Since the last scan** (the default: each network's most recent finished scan, and what crypto scans and checks found since it started), **24 hours**, **7 days**, or **All** that is kept. That is 90 days by default; see **Change history** in [Settings](#scanning).
+- **When**: **Since the last scan**, the default, **24 hours**, **7 days**, or **All**.
+  - **Since the last scan** takes each network's most recent finished scan, and what crypto scans and checks found since it started.
+  - **All** is everything kept: 90 days by default. See **Change history** in [Settings](#scanning).
 - **Network**, **Site**, and **Kind**. A link between two devices is at the site of each. The choices are in the page's address, so a reload or a bookmark keeps them.
 - Opened from a device's **History** or a scan's **Changes**, the page shows a pill, `Device: <name>` or `Scan run <id>`. Its **✕** shows every device or scan again.
 
@@ -1061,20 +1042,27 @@ A line above the table counts what matches, such as `4 changes: 1 device found, 
 
 ## Credentials
 
-**Credentials** holds what networks sign in with: SNMP communities, SNMPv3 users, SSH logins, gNMI logins and certificates, API keys and logins of [network controllers](controllers.md), logins and API tokens of [virtualization products](virtualization.md), AWS access keys, Azure service principals, and GCP service accounts.
+**Credentials** holds what networks sign in with:
+
+- SNMP communities, SNMPv3 users, SSH logins, and gNMI logins and certificates
+- API keys and logins of [network controllers](controllers.md) and [virtualization products](virtualization.md)
+- AWS access keys, Azure service principals, and GCP service accounts
 
 ![The Credentials page: an AWS, an SNMPv2c, an SNMPv3, and an SSH credential, with what is stored and which networks use each.](images/credentials.png)
 
 Each row shows the kind, what is stored (for example `Community stored`), and which networks use it. It also has:
 
-- **Devices**: how many devices last answered to it. Select the count to list them, before you rotate a password or move devices to SNMPv3. A device read over SNMP that also takes an SSH sign-in counts for both. A cloud credential counts the resources read with it. An amber `0` marks a credential that networks list and no device uses.
+- **Devices**: how many devices last answered to it. Select the count to list them, before you rotate a password or move devices to SNMPv3.
+  - A device read over SNMP that also takes an SSH sign-in counts for both.
+  - A cloud credential counts the resources read with it.
+  - An amber `0` marks a credential that networks list and no device uses.
 - **Protection**, for SNMP: how well it protects what a device answers, and what to use instead. It is the rating [Crypto inventory](crypto.md#from-discovery) gives those devices.
 
 A device's page and an SNMP finding name the credential, and the name opens its row here.
 
 Administrators can:
 
-- **Add credential**. The menu says what each kind is: **Add SNMP v2c**, **Add SNMP v3**, **Add SSH**, **Add gNMI**, **Add UniFi**, **Add Meraki**, **Add Juniper Mist**, **Add Aruba Central**, **Add Catalyst Center**, **Add vCenter**, **Add Proxmox VE**, **Add AWS**, **Add Azure**, or **Add GCP**. A credential's kind cannot change later.
+- **Add credential**. The menu has one entry for each kind, such as **Add SNMP v3** or **Add AWS**, and says what it is. A credential's kind cannot change later.
 - **Test** a credential now (below).
 - **Edit** it, or **Delete** it once no network uses it. Both say how many devices last answered to it.
 - **Export CSV**: every credential's name, kind, and where it is used, with whether a secret is set, never the secret (see [Exports](#exports)).
@@ -1110,7 +1098,9 @@ Viewers see each credential's name, kind, and description, never the details. Se
 
 ![The MIBs & vendors page: the area to drop MIB files on, and imported MIBs by vendor with their version, size, and the devices they name.](images/mibs.png)
 
-- **Imported MIBs**: drop a vendor's files, folder, or `.zip` here. NerdPoll says what each file would do before it stores anything. The list has every imported MIB by vendor, with its version date, size, names, who imported it when, and how many devices it names. Anyone signed in can open **Source** and **Download** the files. Operators and administrators can also import, **Replace**, and **Delete**.
+- **Imported MIBs**: every imported MIB by vendor, with its version date, size, names, who imported it when, and how many devices it names.
+  - Anyone signed in can open **Source** and **Download** the files.
+  - Operators and administrators can also import, **Replace**, and **Delete**. Drop a vendor's files, folder, or `.zip` here. NerdPoll says what each file would do before it stores anything.
 - **OID lookup**: type an OID (`1.3.6.1.2.1.31.1.1.1.1`) or a name (`ifName`, `sysName.0`, or `IF-MIB::ifName`) and choose **Translate**. A name without its module is looked up in every loaded module.
 - **Loaded modules**: the built-in standard MIBs and every MIB you imported.
 - **Vendor identification**: the IANA enterprise numbers NerdPoll knows, with a filter box for a vendor name or an enterprise number. A vendor that only an imported MIB names is marked with that MIB, and operators and administrators can **Rename** it.
@@ -1281,15 +1271,9 @@ If a port does not open, the card says **Not listening**, and why.
 
 ### Crypto scans
 
-These limits apply to every [crypto scan](crypto.md), and are the same every time. The people who watch the network then know what to expect. **Save crypto limits** saves them. See [Limits and settings](crypto.md#limits-and-settings).
+Sets how fast a [crypto scan](crypto.md) may go, and when a certificate counts as expiring. The limits apply to every crypto scan, so the people who watch the network know what to expect. **Save crypto limits** saves them.
 
-| Setting | Default | Range |
-| --- | --- | --- |
-| **New connections a second** | 20 | 1 to 500, for the whole scan |
-| **Connections open at once** | 16 | 1 to 128, for the whole scan |
-| **Connections to one address at once** | 2 | 1 to 8 |
-| **Time to answer (ms)** | 3000 | 500 to 15000 |
-| **Certificate expiry warning (days)** | 30 | 1 to 365. When a certificate counts as expiring, for findings and the overview. |
+[Limits and settings](crypto.md#limits-and-settings) has each setting with its default and range.
 
 ## Cluster
 
@@ -1298,7 +1282,7 @@ These limits apply to every [crypto scan](crypto.md), and are the same every tim
 | This NerdPoll is | What the page has |
 | --- | --- |
 | On its own | An administrator makes it the master, or joins it to a cluster with a token from the master. |
-| The master | The nodes and their connections as a picture in 3-D or 2-D, and a tile for each with its state, version, address, last contact, the networks it polls, and what it is reading now. |
+| The master | The nodes and their connections as a picture in 3-D or 2-D. A tile for each has its state, version, address, last contact, networks, and what it is reading now. |
 | The HA master | The copy, why it waits, **Copy again**, **Take over**, and the picture of the cluster. |
 | A slave | Its connection to each master, in words and as a picture. The menu holds only the pages a slave has. |
 
@@ -1382,7 +1366,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Devices** | **Export**: devices (CSV or JSON), interfaces, endpoints | `nerdpoll-devices.csv`, `.json`, `nerdpoll-interfaces.csv`, `nerdpoll-endpoints.csv` |
 | A device's page | **Export CSV** on Hardware, Neighbors, Access points, Redundancy, Routing peers, Links, VLANs, Interfaces, and Endpoints | `nerdpoll-<device>-<table>.csv`: every row of that table, whatever its filter |
 | **Map** | **Download SVG**, **Download JSON** | The drawing, and the topology it is drawn from |
-| **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's kind, site, targets, exclusions, credentials by name, schedule, last scan, device count, crypto settings, and whether [device messages](#device-messages) scan its devices |
+| **Networks** | **Export CSV** | `nerdpoll-networks.csv`: each network's settings, with credentials by name, its last scan, and its device count |
 | **Scans** | **Export CSV** | `nerdpoll-scans.csv`: every run the network filter matches, newest first |
 | **Subnets & VLANs** | **Export CSV** on each tab | `nerdpoll-subnets.csv`, `nerdpoll-vlans.csv`, `nerdpoll-duplicate-addresses.csv` |
 | **Configurations** | **Export CSV** on each tab | `nerdpoll-configuration-search.csv`, `nerdpoll-configuration-rules.csv` |
@@ -1390,7 +1374,7 @@ Every inventory list downloads as a file, with the list's search and filters and
 | **Checks** | **Export CSV** | `nerdpoll-checks.csv` |
 | **CBOM** | **Export CSV** on Assets, Migration plan, and History, **Download CBOM**, **Download** on a snapshot | See [CBOM](cbom.md) |
 | **Crypto inventory** | **Export CSV** on each list, **Download CBOM** | See [CBOM and CSV exports](crypto.md#cbom-and-csv-exports) |
-| **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: names, kinds, an SNMPv3 or SSH user name, SNMPv3 protocols, whether a secret is set, the networks that use each, how many devices answer to it, and its rating |
+| **Credentials** (administrators) | **Export CSV** | `nerdpoll-credentials.csv`: each credential's name, kind, user name, and protocols, whether a secret is set, where it is used, and its rating |
 | **Users** (administrators) | **Export CSV** | `nerdpoll-users.csv`: names, contact, role, and state |
 | **Audit log** (administrators) | **Export CSV** | `nerdpoll-audit.csv`: every entry the search matches |
 

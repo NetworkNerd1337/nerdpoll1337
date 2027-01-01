@@ -46,7 +46,7 @@ There are three roles:
 | Users and the audit log | Yes | No | No |
 | Own profile, password, and two-factor sign-in | Yes | Yes | Yes |
 
-The server enforces every rule in this table. The UI only hides what a role cannot use. Someone who calls the API for an administrator's action gets `This needs an administrator.` A viewer who calls it to change MIB files gets `This needs an operator or an administrator.`
+The server enforces every rule in this table, and the web app only hides what a role cannot use. An API call that a role may not make gets `This needs an administrator.`, or for MIB files `This needs an operator or an administrator.`
 
 ## The built-in administrator
 
@@ -180,7 +180,7 @@ The issuer and every provider endpoint must be `https://` unless **Allow plain H
 
 **Signing in**
 
-- Each sign-in is the authorization code flow with PKCE (S256), a random state and nonce, and a cookie that ties it to the browser that started it.
+- Each sign-in is the authorization code flow with PKCE (S256) and a random state and nonce. A cookie ties it to the browser that started it.
 - A sign-in left at the provider for over 10 minutes, or brought back to another browser, is refused.
 - NerdPoll checks the ID token's signature against the provider's published keys (RS256, PS256, ES256, or EdDSA). It never accepts an unsigned token or a shared secret. It also checks the issuer, audience, expiry, and nonce.
 - NerdPoll reads groups from the ID token, or from the userinfo endpoint when the token has none.
@@ -216,7 +216,7 @@ A session ends:
 
 The two times can be changed with `NERDPOLL_SESSION_IDLE_MINUTES` and `NERDPOLL_SESSION_MAX_HOURS`. See [Configuration](configuration.md#environment-variables).
 
-**Sessions** on your profile lists every browser where you are signed in, with its address, when it signed in, when it was last active, and when it expires. **Sign out other sessions** ends all but this one.
+**Sessions** on your profile lists every browser where you are signed in: its address, and when it signed in, was last active, and expires. **Sign out other sessions** ends all but this one.
 
 The session cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` over HTTPS. See [Security](security.md#accounts).
 
