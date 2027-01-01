@@ -104,15 +104,19 @@ export function legacyTlsServer(spec: LegacyTlsSpec): Server {
       body.writeUInt16BE(suite, 35);
       body[37] = 0;
       const handshake = Buffer.concat([Buffer.from([2, 0, 0, body.length]), body]);
-      // The ServerHello in two pieces, as a slow stack sends it; then nothing more.
+      // The ServerHello in two pieces, as a slow stack sends it, then the certificates in two records; then nothing more.
+      // Each piece waits for the one before it: timers of different lengths can fire out of order on a busy machine.
       const out = record(0x16, version, handshake);
-      socket.write(out.subarray(0, 7));
-      setTimeout(() => socket.write(out.subarray(7)), 5);
+      const pieces = [out.subarray(0, 7), out.subarray(7)];
       if (spec.chain) {
         const certificates = certificateMessage(spec.chain);
-        setTimeout(() => socket.write(record(0x16, version, certificates.subarray(0, 100))), 10);
-        setTimeout(() => socket.write(record(0x16, version, Buffer.concat([certificates.subarray(100), Buffer.from([14, 0, 0, 0])]))), 15);
+        pieces.push(record(0x16, version, certificates.subarray(0, 100)), record(0x16, version, Buffer.concat([certificates.subarray(100), Buffer.from([14, 0, 0, 0])])));
       }
+      const sendNext = () => {
+        socket.write(pieces.shift()!);
+        if (pieces.length > 0) setTimeout(sendNext, 5);
+      };
+      sendNext();
       socket.setTimeout(5000, () => socket.destroy());
     });
   });
